@@ -282,6 +282,30 @@ function signUserToken(user) {
   );
 }
 
+const DEFAULT_ROOT_PASSKEY = process.env.ROOT_ADMIN_SECRET || 'TH-ROOT-9F4A-7C2E-2026';
+const EXPECTED_ROOT_SECRET_HASH = (
+  process.env.ROOT_ADMIN_SECRET_HASH ||
+  crypto.createHash('sha256').update(DEFAULT_ROOT_PASSKEY).digest('hex')
+).trim().toLowerCase();
+
+function verifyRootAdminHashPassword(input) {
+  if (typeof input !== 'string' || !input.trim()) return false;
+  const trimmed = input.trim();
+  const expectedBuf = Buffer.from(EXPECTED_ROOT_SECRET_HASH, 'utf8');
+  const candidateFromPlain = Buffer.from(
+    crypto.createHash('sha256').update(trimmed).digest('hex'),
+    'utf8'
+  );
+  if (candidateFromPlain.length === expectedBuf.length && crypto.timingSafeEqual(candidateFromPlain, expectedBuf)) {
+    return true;
+  }
+  const candidateDirectHash = Buffer.from(trimmed.toLowerCase(), 'utf8');
+  if (candidateDirectHash.length === expectedBuf.length && crypto.timingSafeEqual(candidateDirectHash, expectedBuf)) {
+    return true;
+  }
+  return false;
+}
+
 const REFRESH_COOKIE = 'truehomes_refresh';
 const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -625,9 +649,17 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(403).json({ error: 'Admin account is awaiting Root Admin approval' });
     }
     if (typeof req.body.role === 'string' &&
-        ['customer', 'admin', 'delivery_partner'].includes(req.body.role) &&
+        ['customer', 'admin', 'delivery_partner', 'kitchen_owner'].includes(req.body.role) &&
         req.body.role !== user.role) {
       return res.status(403).json({ error: 'Account does not match the selected login type' });
+    }
+    if (req.body.adminType === 'root' && !user.isRootAdmin) {
+      return res.status(403).json({ error: 'This account does not have Root Admin privileges' });
+    }
+    if (user.isRootAdmin || req.body.adminType === 'root') {
+      if (!verifyRootAdminHashPassword(req.body.rootHashPassword)) {
+        return res.status(403).json({ error: 'Invalid or missing Root Admin hash password' });
+      }
     }
 
     const token = signUserToken(user);
@@ -674,6 +706,9 @@ app.post('/api/auth/direct-login', authLimiter, async (req, res) => {
     }
     if (user.role === 'admin' && !user.isApproved && !user.isRootAdmin) {
       return res.status(403).json({ error: 'Admin account is awaiting Root Admin approval' });
+    }
+    if (user.isRootAdmin && !verifyRootAdminHashPassword(req.body.rootHashPassword)) {
+      return res.status(403).json({ error: 'Invalid or missing Root Admin hash password' });
     }
 
     const token = signUserToken(user);
@@ -2611,29 +2646,36 @@ let server;
 
 async function ensureRootAdmin() {
   try {
-    const rootEmail = (process.env.ROOT_ADMIN_EMAIL || 'rootadmin@truehomes.local').trim().toLowerCase();
-    const existingRoot = await User.findOne({ isRootAdmin: true });
-    if (!existingRoot) {
-      const existingEmail = await User.findOne({ email: rootEmail });
-      if (existingEmail) {
-        existingEmail.role = 'admin';
-        existingEmail.isRootAdmin = true;
-        existingEmail.isApproved = true;
-        await existingEmail.save();
-        log('info', 'Designated existing account as Root Admin', { email: rootEmail });
-      } else {
-        const passwordHash = await bcrypt.hash(process.env.ROOT_ADMIN_PASSWORD || 'RootAdmin@123', 12);
-        await User.create({
-          name: 'Root Administrator',
-          email: rootEmail,
-          phone: '+91 9999900000',
-          passwordHash,
-          role: 'admin',
-          isRootAdmin: true,
-          isApproved: true
-        });
-        log('info', 'Created default Root Admin account', { email: rootEmail });
-      }
+    if (process.env.NODE_ENV === 'test') return;
+    const rootName = process.env.ROOT_ADMIN_NAME || 'MOHD LARAIB SIDDIQUI';
+    const rootEmail = (process.env.ROOT_ADMIN_EMAIL || 'mlaraib219@gmail.com').trim().toLowerCase();
+
+    // Ensure there is only ONE Root Admin in the system
+    await User.updateMany(
+      { isRootAdmin: true, email: { $ne: rootEmail } },
+      { $set: { isRootAdmin: false } }
+    );
+
+    const existingEmail = await User.findOne({ email: rootEmail });
+    if (existingEmail) {
+      existingEmail.name = rootName;
+      existingEmail.role = 'admin';
+      existingEmail.isRootAdmin = true;
+      existingEmail.isApproved = true;
+      await existingEmail.save();
+      log('info', 'Verified single Root Admin account', { email: rootEmail, name: rootName });
+    } else {
+      const passwordHash = await bcrypt.hash(process.env.ROOT_ADMIN_PASSWORD || 'LaraibRoot@2026', 12);
+      await User.create({
+        name: rootName,
+        email: rootEmail,
+        phone: '+91 9999900000',
+        passwordHash,
+        role: 'admin',
+        isRootAdmin: true,
+        isApproved: true
+      });
+      log('info', 'Created single Root Admin account', { email: rootEmail, name: rootName });
     }
   } catch (err) {
     log('error', 'ensureRootAdmin failed', { error: err.message });

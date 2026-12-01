@@ -1078,6 +1078,10 @@ function App() {
             email: form.get("email"),
             password: form.get("password"),
             role: effectiveRole,
+            adminType: authCategory === "admin" ? authAdminType : undefined,
+            rootHashPassword: authCategory === "admin" && authAdminType === "root"
+              ? form.get("rootHashPassword")
+              : undefined,
           };
       const data = await api(endpoint, {
         method: "POST",
@@ -2054,6 +2058,17 @@ function App() {
 
             <label>Email<input name="email" type="email" required /></label>
             <label>Password<input name="password" type="password" minLength="8" required /></label>
+            {authCategory === "admin" && authAdminType === "root" && authMode === "login" && (
+              <label>
+                Root Admin Hash Password *
+                <input
+                  name="rootHashPassword"
+                  type="password"
+                  placeholder="Enter Root Admin hash key"
+                  required
+                />
+              </label>
+            )}
             <button className="checkout" type="submit">
               {authMode === "login" ? "Sign in" : authCategory === "admin" ? "Submit Admin Application" : "Create account"}
             </button>
