@@ -15,14 +15,14 @@
 
 'use strict';
 require('dotenv').config();
-const assert  = require('node:assert/strict');
-const fs      = require('node:fs');
-const path    = require('node:path');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
 const { spawn } = require('node:child_process');
 
-const PORT     = process.env.UI_TEST_PORT || '5099';
+const PORT = process.env.UI_TEST_PORT || '5099';
 const BASE_URL = `http://127.0.0.1:${PORT}`;
-const PWD      = `UiRig@2026!`;
+const PWD = `UiRig@2026!`;
 
 // ─── Server lifecycle ─────────────────────────────────────────────────────────
 let serverProc;
@@ -31,29 +31,29 @@ async function waitForServer(retries = 40) {
     try {
       const r = await fetch(`${BASE_URL}/health`);
       if (r.ok) return;
-    } catch (_) {}
+    } catch (_) { }
     await new Promise((r) => setTimeout(r, 300));
   }
   throw new Error(`Server did not start on port ${PORT}`);
 }
 
 // ─── Token store (filled during tests) ───────────────────────────────────────
-let customerToken  = '';
-let adminToken     = '';
-let riderToken     = '';
-let kitchenToken   = '';
-let kitchenId      = '';
-let restaurantId   = '';
+let customerToken = '';
+let adminToken = '';
+let riderToken = '';
+let kitchenToken = '';
+let kitchenId = '';
+let restaurantId = '';
 let createdSuiteRestaurantId = '';
-let dishId         = '';
-let orderId        = '';
-let orderCode      = '';
+let dishId = '';
+let orderId = '';
+let orderCode = '';
 const run = Date.now();
 const emails = {
-  customer : `rig_cust_${run}@truehomes.test`,
-  rider    : `rig_rider_${run}@truehomes.test`,
-  kitchen  : `rig_kitchen_${run}@truehomes.test`,
-  admin    : (process.env.ADMIN_EMAIL || `rig_admin_${run}@truehomes.test`).trim().toLowerCase(),
+  customer: `rig_cust_${run}@truehomes.test`,
+  rider: `rig_rider_${run}@truehomes.test`,
+  kitchen: `rig_kitchen_${run}@truehomes.test`,
+  admin: (process.env.ADMIN_EMAIL || `rig_admin_${run}@truehomes.test`).trim().toLowerCase(),
 };
 
 // ─── Test runner ──────────────────────────────────────────────────────────────
@@ -274,7 +274,7 @@ async function runTests() {
     assert.equal(res.status, 201, `Order failed: ${JSON.stringify(body)}`);
     assert.ok(body.orderCode?.startsWith('TH-'), 'Order code format wrong');
     assert.equal(body.status, 'CONFIRMED');
-    orderId   = body._id;
+    orderId = body._id;
     orderCode = body.orderCode;
   });
 
@@ -333,7 +333,6 @@ async function runTests() {
     // 2. Clean customer without active orders can save address
     const { body: regBody } = await req('/api/auth/register', {
       method: 'POST',
-      headers: { 'X-Forwarded-For': '198.51.100.200' },
       body: JSON.stringify({
         name: 'Idle Customer',
         email: `idle_${run}@truehomes.test`,
@@ -361,7 +360,6 @@ async function runTests() {
     // 2. Clean customer without active orders can update profile
     const { body: loginBody } = await req('/api/auth/login', {
       method: 'POST',
-      headers: { 'X-Forwarded-For': '198.51.100.201' },
       body: JSON.stringify({ email: `idle_${run}@truehomes.test`, password: PWD }),
     });
     const { res, body } = await req('/api/user/profile', {
@@ -673,14 +671,29 @@ async function runTests() {
   // ════════════════════════════════════════════════════════════
   console.log('\n═══ Phase 5: Kitchen Owner Role ═══\n');
 
-  await test('5.1  Kitchen: Register kitchen_owner account', async () => {
+  await test('5.1  Kitchen: Register kitchen_owner account (pending approval -> admin approves -> login)', async () => {
     const { res, body } = await req('/api/auth/register', {
       method: 'POST',
+      headers: { 'X-Forwarded-For': '198.51.100.205' },
       body: JSON.stringify({ name: 'Rig Kitchen Boss', email: emails.kitchen, phone: '+91 9765400001', password: PWD, role: 'kitchen_owner' }),
     });
-    assert.ok([201, 202].includes(res.status), `Kitchen register failed: ${JSON.stringify(body)}`);
-    kitchenToken = body.token;
+    assert.equal(res.status, 202, `Kitchen register expected 202 pendingApproval, got: ${res.status} ${JSON.stringify(body)}`);
     kitchenId = body.user?.id;
+
+    // Admin approves kitchen owner
+    const { res: appRes } = await req(`/api/admin/kitchen-owners/${kitchenId}/approve`, {
+      method: 'PATCH',
+    }, adminToken);
+    assert.equal(appRes.status, 200, 'Admin failed to approve kitchen owner');
+
+    // Login after approval
+    const { res: loginRes, body: loginBody } = await req('/api/auth/login', {
+      method: 'POST',
+      headers: { 'X-Forwarded-For': '198.51.100.206' },
+      body: JSON.stringify({ email: emails.kitchen, password: PWD, role: 'kitchen_owner' }),
+    });
+    assert.equal(loginRes.status, 200, `Kitchen login failed: ${JSON.stringify(loginBody)}`);
+    kitchenToken = loginBody.token;
   });
 
   await test('5.1b Kitchen: Admin assigns a restaurant to the kitchen owner', async () => {
@@ -950,12 +963,12 @@ async function runTests() {
   // ════════════════════════════════════════════════════════════
   await test('8.1  Cleanup: Remove test accounts and orders', async () => {
     const mongoose = require('mongoose');
-    const User             = require('./models/User');
-    const Order            = require('./models/Order');
-    const Restaurant       = require('./models/Restaurant');
-    const RefreshSession   = require('./models/RefreshSession');
-    const Coupon           = require('./models/Coupon');
-    const Chat             = require('./models/Chat');
+    const User = require('./models/User');
+    const Order = require('./models/Order');
+    const Restaurant = require('./models/Restaurant');
+    const RefreshSession = require('./models/RefreshSession');
+    const Coupon = require('./models/Coupon');
+    const Chat = require('./models/Chat');
     const WalletTransaction = require('./models/WalletTransaction');
 
     await mongoose.connect(process.env.MONGO_URI);

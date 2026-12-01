@@ -1257,9 +1257,9 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     assert.ok(analytics.totalRevenue > 0);
   });
 
-  it('24. Kitchen Owner Portal: registers owner, admin assigns kitchen, owner toggles status & dish availability, views orders', async () => {
+  it('24. Kitchen Owner Portal: registers owner (pending approval), admin approves, assigns kitchen, owner approves order & notifies riders', async () => {
     const testIp = '198.51.100.41';
-    // 1. Register kitchen owner
+    // 1. Register kitchen owner -> 202 pending admin approval
     const regRes = await fetch(`${BASE_URL}/api/auth/register`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
@@ -1271,10 +1271,37 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
         role: 'kitchen_owner'
       })
     });
-    assert.equal(regRes.status, 201);
+    assert.equal(regRes.status, 202);
     const regData = await regRes.json();
+    assert.equal(regData.pendingApproval, true);
     assert.equal(regData.user.role, 'kitchen_owner');
-    kitchenToken = regData.token;
+
+    // 1b. Login before approval -> 403 Forbidden
+    const unapprovedLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: kitchenOwnerEmail, password: strongPassword, role: 'kitchen_owner' })
+    });
+    assert.equal(unapprovedLoginRes.status, 403);
+
+    // 1c. Admin approves kitchen owner
+    const approveKitchenRes = await fetch(`${BASE_URL}/api/admin/kitchen-owners/${regData.user.id}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(approveKitchenRes.status, 200);
+    const approvedOwner = await approveKitchenRes.json();
+    assert.equal(approvedOwner.isApproved, true);
+
+    // 1d. Kitchen owner logs in after approval
+    const kLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: kitchenOwnerEmail, password: strongPassword, role: 'kitchen_owner' })
+    });
+    assert.equal(kLoginRes.status, 200);
+    const kLoginData = await kLoginRes.json();
+    kitchenToken = kLoginData.token;
 
     // 2. Admin assigns createdRestaurantId to this kitchen owner
     const assignRes = await fetch(`${BASE_URL}/api/admin/kitchens/${createdRestaurantId}/assign-owner`, {
@@ -1368,6 +1395,33 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
       body: JSON.stringify({ isAvailable: true })
     });
     assert.equal(restoreDishRes.status, 200);
+
+    // 5e. Customer places an order -> Kitchen Owner approves order -> moves to PREPARING & notifies delivery partners
+    const kOrderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': '198.51.100.45' },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Kitchen Approve Test',
+        customerPhone: '9988776655',
+        deliveryAddress: 'Test Kitchen Approve Lane'
+      })
+    });
+    assert.equal(kOrderRes.status, 201);
+    const kOrder = await kOrderRes.json();
+
+    const kApproveOrderRes = await fetch(`${BASE_URL}/api/kitchen/my/orders/${kOrder._id}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${kitchenToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(kApproveOrderRes.status, 200);
+    const kApprovedData = await kApproveOrderRes.json();
+    assert.equal(kApprovedData.order.status, 'PREPARING');
+
+    // Clean up test order
+    await Order.deleteOne({ orderCode: kOrder.orderCode });
 
     // 6. Kitchen owner views incoming orders
     const kitchenOrdersRes = await fetch(`${BASE_URL}/api/kitchen/my/orders`, {

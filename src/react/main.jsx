@@ -168,6 +168,7 @@ function App() {
   const [partnerOrdersError, setPartnerOrdersError] = useState("");
   const [partnerApplications, setPartnerApplications] = useState([]);
   const [partnerApplicationsError, setPartnerApplicationsError] = useState("");
+  const [pendingKitchenOwners, setPendingKitchenOwners] = useState([]);
   const [sharingOrderId, setSharingOrderId] = useState("");
   const [locationError, setLocationError] = useState("");
   const [adminOrders, setAdminOrders] = useState([]);
@@ -449,6 +450,9 @@ function App() {
     api("/api/admin/delivery-partners/pending")
       .then(setPartnerApplications)
       .catch((error) => setPartnerApplicationsError(error.message));
+    api("/api/admin/kitchen-owners/pending")
+      .then(setPendingKitchenOwners)
+      .catch(() => {});
     api("/api/coupons/active")
       .then(setAdminCouponsList)
       .catch(() => {});
@@ -462,6 +466,108 @@ function App() {
       .then((data) => setAdminAdminsList(data.admins || []))
       .catch(() => {});
   }, [adminOpen, user?.role]);
+
+  // Real-time SSE notifications for Kitchen Owner when customers place orders
+  useEffect(() => {
+    if (user?.role !== "kitchen_owner") return;
+    const controller = new AbortController();
+    const seenOrderIds = new Set();
+
+    async function connectKitchenStream() {
+      try {
+        const token = localStorage.getItem("truehomes_token");
+        const res = await fetch("/api/kitchen/my/orders/stream", {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: "include",
+          signal: controller.signal
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split("\n\n");
+          buffer = events.pop() || "";
+          for (const evt of events) {
+            const line = evt.trim();
+            if (!line.startsWith("data: ")) continue;
+            try {
+              const payload = JSON.parse(line.slice(6));
+              if (payload.type === "snapshot" && Array.isArray(payload.orders)) {
+                payload.orders.forEach((o) => seenOrderIds.add(String(o._id)));
+                setKitchenOrders(payload.orders);
+              } else if (payload.type === "order" && payload.order) {
+                const ord = payload.order;
+                const isNew = !seenOrderIds.has(String(ord._id));
+                seenOrderIds.add(String(ord._id));
+                setKitchenOrders((prev) => {
+                  const exists = prev.some((x) => String(x._id) === String(ord._id));
+                  if (exists) return prev.map((x) => (String(x._id) === String(ord._id) ? ord : x));
+                  return [ord, ...prev];
+                });
+                if (isNew && ["PLACED", "CONFIRMED"].includes(ord.status)) {
+                  setNotice(`🔔 New Order #${ord.orderCode} from ${ord.customerName || "Customer"} (₹${ord.grandTotal})!`);
+                  playOrderChime();
+                  sendWebNotification(`New Order #${ord.orderCode}`, `Amount ₹${ord.grandTotal} · ${(ord.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}`);
+                }
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    connectKitchenStream();
+    return () => controller.abort();
+  }, [user?.id, user?.role]);
+
+  // Real-time SSE notifications for Delivery Partner when kitchens approve orders
+  useEffect(() => {
+    if (user?.role !== "delivery_partner") return;
+    const controller = new AbortController();
+
+    async function connectDeliveryStream() {
+      try {
+        const token = localStorage.getItem("truehomes_token");
+        const res = await fetch("/api/delivery/orders/stream", {
+          headers: { Authorization: `Bearer ${token}` },
+          credentials: "include",
+          signal: controller.signal
+        });
+        if (!res.ok || !res.body) return;
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (!controller.signal.aborted) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split("\n\n");
+          buffer = events.pop() || "";
+          for (const evt of events) {
+            const line = evt.trim();
+            if (!line.startsWith("data: ")) continue;
+            try {
+              const payload = JSON.parse(line.slice(6));
+              if (payload.type === "order_ready" && payload.order) {
+                const ord = payload.order;
+                setNotice(`🛵 Order #${ord.orderCode} approved by ${ord.restaurantName || "Kitchen"}! Ready to claim (₹${ord.grandTotal}).`);
+                playOrderChime();
+                sendWebNotification(`Order #${ord.orderCode} Ready for Pickup`, `${ord.restaurantName || "Kitchen"} · ₹${ord.grandTotal}`);
+                api("/api/delivery/orders").then(setPartnerOrders).catch(() => {});
+              }
+            } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+
+    connectDeliveryStream();
+    return () => controller.abort();
+  }, [user?.id, user?.role]);
 
   useEffect(() => {
     if (!deliveryOpen || user?.role !== "delivery_partner") {
@@ -1000,6 +1106,30 @@ function App() {
     setCart([]);
     setAppliedCoupon(null);
     setRiderTip(0);
+  }
+
+  async function approveKitchenOwner(ownerId) {
+    try {
+      const res = await api(`/api/admin/kitchen-owners/${ownerId}/approve`, { method: "PATCH" });
+      setNotice(`Kitchen owner ${res.name} approved!`);
+      api("/api/admin/kitchen-owners/pending").then(setPendingKitchenOwners).catch(() => {});
+      api("/api/admin/users").then(setAdminUsersList).catch(() => {});
+    } catch (err) {
+      setNotice(err.message || "Failed to approve kitchen owner");
+    }
+  }
+
+  async function approveKitchenOrder(orderId) {
+    try {
+      const res = await api(`/api/kitchen/my/orders/${orderId}/approve`, { method: "PATCH" });
+      setNotice(res.message || "Order approved & delivery partners notified!");
+      if (res.order) {
+        setKitchenOrders((prev) => prev.map((o) => (String(o._id) === String(res.order._id) ? res.order : o)));
+      }
+      playOrderChime();
+    } catch (err) {
+      setNotice(err.message || "Failed to approve order");
+    }
   }
 
   async function approveUser(userId) {
@@ -2078,7 +2208,7 @@ function App() {
                   <p className="muted">Partner access starts after admin approval. GPS is shared only after you start it for an active delivery.</p>
                 )}
                 {authRole === "kitchen_owner" && authCategory === "non_admin" && (
-                  <p className="muted">Kitchen owner portal. Manage dish stocks, open/close status, and live incoming orders.</p>
+                  <p className="muted">Kitchen owner access starts after Normal Admin or Root Admin approval. Manage dish stocks, open/close status, and live incoming orders.</p>
                 )}
                 {authCategory === "admin" && authAdminType === "normal" && (
                   <p className="muted" style={{ color: "#c2410c", fontWeight: 700 }}>
@@ -2179,7 +2309,7 @@ function App() {
                 className={`admin-nav-tab ${adminActiveTab === "applications" ? "active" : ""}`}
                 onClick={() => setAdminActiveTab("applications")}
               >
-                Rider Applications ({partnerApplications.length})
+                Applications ({partnerApplications.length + pendingKitchenOwners.length})
               </button>
               <button
                 type="button"
@@ -2794,13 +2924,13 @@ function App() {
               </div>
             )}
 
-            {/* TAB: Rider Applications */}
+            {/* TAB: Rider & Kitchen Owner Applications */}
             {adminActiveTab === "applications" && (
               <section className="partner-approval-section">
                 <h3>Delivery partner applications</h3>
                 {partnerApplicationsError && <p className="admin-stream-error" role="alert">{partnerApplicationsError}</p>}
                 {partnerApplications.length === 0 ? (
-                  <p className="muted">No pending applications.</p>
+                  <p className="muted">No pending delivery partner applications.</p>
                 ) : (
                   <div className="partner-application-list">
                     {partnerApplications.map((partner) => (
@@ -2812,7 +2942,19 @@ function App() {
                   </div>
                 )}
 
-        
+                <h3 style={{ marginTop: 22 }}>Kitchen owner applications</h3>
+                {pendingKitchenOwners.length === 0 ? (
+                  <p className="muted">No pending kitchen owner applications.</p>
+                ) : (
+                  <div className="partner-application-list">
+                    {pendingKitchenOwners.map((owner) => (
+                      <article className="partner-application" key={owner._id}>
+                        <div><strong>{owner.name}</strong><span>{owner.email} · {owner.phone || "No phone"}</span></div>
+                        <button type="button" onClick={() => approveKitchenOwner(owner._id)}>Approve Kitchen Owner</button>
+                      </article>
+                    ))}
+                  </div>
+                )}
               </section>
             )}
 
@@ -3390,10 +3532,25 @@ function App() {
                           <b>Amount:</b> ₹{ord.grandTotal} ({ord.paymentMethod})
                         </p>
                         <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
+                          <b>Customer:</b> {ord.customerName || "Customer"} {ord.customerPhone && `· ${ord.customerPhone}`}
+                        </p>
+                        <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
+                          <b>Address:</b> {ord.deliveryAddress || "Not provided"}
+                        </p>
+                        <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
                           <b>Delivery Partner:</b> {ord.assignedPartnerName || "Awaiting rider assignment"}
                         </p>
 
-                        <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                          {["PLACED", "CONFIRMED"].includes(ord.status) && (
+                            <button
+                              type="button"
+                              className="partner-action"
+                              onClick={() => approveKitchenOrder(ord._id)}
+                            >
+                              ✅ Approve &amp; Notify Delivery Partner
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="partner-action secondary chat-btn"

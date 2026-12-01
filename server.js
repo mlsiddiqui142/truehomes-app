@@ -465,7 +465,20 @@ function requireKitchenOwner(req, res, next) {
   if (!req.user || (req.user.role !== 'kitchen_owner' && req.user.role !== 'admin')) {
     return res.status(403).json({ error: 'Kitchen owner privileges required' });
   }
-  return next();
+  if (req.user.role === 'admin') return next();
+
+  User.findById(req.user.id).select('isApproved').then((owner) => {
+    if (!owner || !owner.isApproved) {
+      return res.status(403).json({ error: 'Kitchen owner account is awaiting admin approval' });
+    }
+    return next();
+  }).catch((err) => {
+    log('error', 'kitchen_owner_approval_check_failed', {
+      requestId: req.requestId,
+      error: err.message
+    });
+    return res.status(500).json({ error: 'Could not verify kitchen owner access' });
+  });
 }
 
 function escapeRegex(text) {
@@ -596,7 +609,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       isApproved = false;
     } else if (req.body.role === 'kitchen_owner') {
       assignedRole = 'kitchen_owner';
-      isApproved = true;
+      isApproved = false;
     } else {
       assignedRole = 'customer';
       isApproved = true;
@@ -625,6 +638,13 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       return res.status(202).json({
         pendingApproval: true,
         message: 'Delivery partner application submitted. Admin approval is required before sign in.',
+        user: { id: user._id, name: user.name, email: user.email, phone: user.phone, role: user.role, isRootAdmin: false }
+      });
+    }
+    if (assignedRole === 'kitchen_owner' && !isApproved) {
+      return res.status(202).json({
+        pendingApproval: true,
+        message: 'Kitchen owner application submitted. Admin or Root Admin approval is required before sign in.',
         user: { id: user._id, name: user.name, email: user.email, phone: user.phone, role: user.role, isRootAdmin: false }
       });
     }
@@ -674,6 +694,9 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
     }
     if (user.role === 'delivery_partner' && !user.isApproved) {
       return res.status(403).json({ error: 'Delivery partner account is awaiting admin approval' });
+    }
+    if (user.role === 'kitchen_owner' && !user.isApproved) {
+      return res.status(403).json({ error: 'Kitchen owner account is awaiting admin approval' });
     }
     if (user.role === 'admin' && !user.isApproved && !user.isRootAdmin) {
       return res.status(403).json({ error: 'Admin account is awaiting Root Admin approval' });
@@ -733,6 +756,9 @@ app.post('/api/auth/direct-login', authLimiter, async (req, res) => {
     }
     if (user.role === 'delivery_partner' && !user.isApproved) {
       return res.status(403).json({ error: 'Delivery partner account is awaiting admin approval' });
+    }
+    if (user.role === 'kitchen_owner' && !user.isApproved) {
+      return res.status(403).json({ error: 'Kitchen owner account is awaiting admin approval' });
     }
     if (user.role === 'admin' && !user.isApproved && !user.isRootAdmin) {
       return res.status(403).json({ error: 'Admin account is awaiting Root Admin approval' });
@@ -1626,6 +1652,37 @@ app.patch('/api/admin/delivery-partners/:id/approve', requireAuth, requireAdmin,
   }
 });
 
+// GET /api/admin/kitchen-owners/pending — List pending Kitchen Owner applications (Normal Admin & Root Admin)
+app.get('/api/admin/kitchen-owners/pending', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const owners = await User.find({
+      role: 'kitchen_owner',
+      isApproved: { $ne: true }
+    }).select('name email phone createdAt').sort({ createdAt: 1 }).lean();
+    return res.json(owners);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load kitchen owner applications' });
+  }
+});
+
+// PATCH /api/admin/kitchen-owners/:id/approve — Approve a pending Kitchen Owner (Normal Admin & Root Admin)
+app.patch('/api/admin/kitchen-owners/:id/approve', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid kitchen owner ID' });
+    }
+    const owner = await User.findOneAndUpdate(
+      { _id: req.params.id, role: 'kitchen_owner' },
+      { isApproved: true },
+      { new: true }
+    ).select('name email phone role isApproved');
+    if (!owner) return res.status(404).json({ error: 'Kitchen owner application not found' });
+    return res.json(owner);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to approve kitchen owner' });
+  }
+});
+
 // GET /api/admin/users — View all registered customers, delivery partners, and kitchen owners with full profile info
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   try {
@@ -1784,6 +1841,50 @@ app.patch('/api/admin/admins/:id/revoke', requireAuth, requireRootAdmin, async (
     return res.json({ message: `${adminUser.name} admin privileges revoked`, user: adminUser });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to revoke administrator' });
+  }
+});
+
+app.get('/api/delivery/orders/stream', requireAuth, requireDeliveryPartner, async (req, res) => {
+  let ping;
+  const send = (payload) => {
+    if (!res.destroyed) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+  const onOrder = (order) => {
+    if (!order) return;
+    const obj = typeof order.toObject === 'function' ? order.toObject() : { ...order };
+    if (obj.status === 'PREPARING' && !obj.assignedPartnerId) {
+      // Mask sensitive customer contact fields until claimed, while keeping order summary
+      const { customerName, customerPhone, deliveryAddress, userId, ...safeSummary } = obj;
+      send({ type: 'order_ready', order: safeSummary });
+    } else if (String(obj.assignedPartnerId || '') === String(req.user.id)) {
+      send({ type: 'order_assigned', order: obj });
+    }
+  };
+  const cleanup = () => {
+    clearInterval(ping);
+    orderEvents.off('admin-orders', onOrder);
+  };
+
+  try {
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    req.on('close', cleanup);
+    orderEvents.on('admin-orders', onOrder);
+    send({ type: 'connected', partnerId: req.user.id });
+    ping = setInterval(() => {
+      if (!res.destroyed) res.write(': ping\n\n');
+    }, 20000);
+  } catch (err) {
+    cleanup();
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'Failed to open delivery stream' });
+    }
+    return res.end();
   }
 });
 
@@ -2434,6 +2535,90 @@ app.patch('/api/kitchen/my/menu/:itemId/toggle', requireAuth, requireKitchenOwne
     return res.json(item);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to toggle dish availability' });
+  }
+});
+
+// GET /api/kitchen/my/orders/stream — Real-time SSE stream for Kitchen Owner incoming & updated orders
+app.get('/api/kitchen/my/orders/stream', requireAuth, requireKitchenOwner, async (req, res) => {
+  let ping;
+  let kitchenIds = [];
+  const send = (payload) => {
+    if (!res.destroyed) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+  const onOrder = (order) => {
+    if (!order) return;
+    if (kitchenIds.includes(String(order.restaurantId))) {
+      send({ type: 'order', order });
+    }
+  };
+  const cleanup = () => {
+    clearInterval(ping);
+    orderEvents.off('admin-orders', onOrder);
+  };
+
+  try {
+    const kitchens = await Restaurant.find({ ownerId: req.user.id }).select('_id').lean();
+    kitchenIds = kitchens.map((k) => String(k._id));
+
+    res.setHeader('Content-Type', 'text/event-stream');
+    res.setHeader('Cache-Control', 'no-cache');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    req.on('close', cleanup);
+    orderEvents.on('admin-orders', onOrder);
+
+    const initialOrders = kitchenIds.length
+      ? await Order.find({ restaurantId: { $in: kitchenIds }, status: { $ne: 'CANCELLED' } })
+          .sort({ createdAt: -1 })
+          .limit(30)
+      : [];
+    send({ type: 'snapshot', orders: initialOrders });
+
+    ping = setInterval(() => {
+      if (!res.destroyed) res.write(': ping\n\n');
+    }, 20000);
+  } catch (err) {
+    cleanup();
+    if (!res.headersSent) {
+      return res.status(500).json({ error: 'Failed to open kitchen order stream' });
+    }
+    return res.end();
+  }
+});
+
+// PATCH /api/kitchen/my/orders/:id/approve — Kitchen Owner approves order and dispatches alert to Delivery Partners & Admins
+app.patch('/api/kitchen/my/orders/:id/approve', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+
+    if (req.user.role !== 'admin') {
+      const restaurant = await Restaurant.findOne({ _id: order.restaurantId, ownerId: req.user.id }).select('_id').lean();
+      if (!restaurant) {
+        return res.status(403).json({ error: 'You do not own the kitchen for this order' });
+      }
+    }
+
+    if (!['PLACED', 'CONFIRMED'].includes(order.status)) {
+      return res.status(409).json({ error: `Order is already ${order.status}` });
+    }
+
+    order.status = 'PREPARING';
+    await order.save();
+    broadcastOrderUpdate(order);
+
+    return res.json({
+      message: `Order #${order.orderCode} approved by kitchen and dispatched to delivery partners`,
+      order
+    });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to approve kitchen order' });
   }
 });
 
