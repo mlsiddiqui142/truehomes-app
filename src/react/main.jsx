@@ -1964,7 +1964,7 @@ function App() {
                 onClick={() => {
                   setAuthCategory("admin");
                   setAuthRole("admin");
-                  setAuthMode("login");
+                  setAuthMode(authAdminType === "root" && !rootAdminRegistered ? "register" : "login");
                 }}
               >
                 🛡️ Admin Portal
