@@ -1594,34 +1594,57 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     const normalAdminToken = normLoginData.token;
 
     // 2b. Root Admin login without rootHashPassword -> 403 Forbidden; with valid rootHashPassword -> 200 OK
-    const rootNoHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
-      body: JSON.stringify({ email: adminEmail, password: strongPassword, role: 'admin', adminType: 'root' })
-    });
-    assert.equal(rootNoHashRes.status, 403);
+    if (createdAdminDuringTest) {
+      const rootNoHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+        body: JSON.stringify({ email: adminEmail, password: strongPassword, role: 'admin', adminType: 'root' })
+      });
+      assert.equal(rootNoHashRes.status, 403);
 
-    const rootBadHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
-      body: JSON.stringify({ email: adminEmail, password: strongPassword, role: 'admin', adminType: 'root', rootHashPassword: 'WRONG-HASH-PASSWORD' })
-    });
-    assert.equal(rootBadHashRes.status, 403);
+      const rootBadHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+        body: JSON.stringify({ email: adminEmail, password: strongPassword, role: 'admin', adminType: 'root', rootHashPassword: 'WRONG-HASH-PASSWORD' })
+      });
+      assert.equal(rootBadHashRes.status, 403);
 
-    const rootValidHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      const rootValidHashRes = await fetch(`${BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+        body: JSON.stringify({
+          email: adminEmail,
+          password: strongPassword,
+          role: 'admin',
+          adminType: 'root',
+          rootHashPassword: process.env.ROOT_ADMIN_SECRET || 'TH-ROOT-9F4A-7C2E-2026'
+        })
+      });
+      assert.equal(rootValidHashRes.status, 200);
+      const rootValidData = await rootValidHashRes.json();
+      assert.equal(rootValidData.user.isRootAdmin, true);
+    }
+
+    // 2c. Root status reports registered=true and prevents registering a second Root Admin
+    const rootStatusRes = await fetch(`${BASE_URL}/api/auth/root-status`);
+    assert.equal(rootStatusRes.status, 200);
+    const rootStatusData = await rootStatusRes.json();
+    assert.equal(rootStatusData.rootAdminRegistered, true);
+
+    const dupRootRes = await fetch(`${BASE_URL}/api/auth/register`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': '198.51.100.56' },
       body: JSON.stringify({
-        email: adminEmail,
+        name: 'Second Root Attempt',
+        email: `secondroot_${runId}@truehomes.test`,
+        phone: '+91 9999988888',
         password: strongPassword,
         role: 'admin',
         adminType: 'root',
         rootHashPassword: process.env.ROOT_ADMIN_SECRET || 'TH-ROOT-9F4A-7C2E-2026'
       })
     });
-    assert.equal(rootValidHashRes.status, 200);
-    const rootValidData = await rootValidHashRes.json();
-    assert.equal(rootValidData.user.isRootAdmin, true);
+    assert.equal(dupRootRes.status, 409);
 
     // 3. Normal Admin attempts to create another admin -> 403 Forbidden (Root Admin only)
     const unauthorizedAdmRes = await fetch(`${BASE_URL}/api/admin/admins`, {

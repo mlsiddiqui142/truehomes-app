@@ -156,6 +156,7 @@ function App() {
   const [authRole, setAuthRole] = useState("customer");
   const [authCategory, setAuthCategory] = useState("non_admin"); // "non_admin" | "admin"
   const [authAdminType, setAuthAdminType] = useState("root"); // "root" | "normal"
+  const [rootAdminRegistered, setRootAdminRegistered] = useState(true);
   const [user, setUser] = useState(null);
   const [accountOpen, setAccountOpen] = useState(false);
   const [adminOpen, setAdminOpen] = useState(false);
@@ -355,6 +356,15 @@ function App() {
       if (!alreadyAsked) setShowPushPrompt(true);
     }
   }, [user]);
+
+  useEffect(() => {
+    if (!authOpen) return;
+    api("/api/auth/root-status")
+      .then((data) => {
+        setRootAdminRegistered(Boolean(data?.rootAdminRegistered));
+      })
+      .catch(() => {});
+  }, [authOpen]);
 
   useEffect(() => {
     if (!kitchenOpen || (user?.role !== "kitchen_owner" && user?.role !== "admin")) return;
@@ -1072,6 +1082,10 @@ function App() {
             phone: form.get("phone"),
             password: form.get("password"),
             role: effectiveRole,
+            adminType: authCategory === "admin" ? authAdminType : undefined,
+            rootHashPassword: authCategory === "admin" && authAdminType === "root"
+              ? form.get("rootHashPassword")
+              : undefined,
             referralCode: form.get("referralCode") || undefined
           }
         : {
@@ -1091,6 +1105,9 @@ function App() {
         setAuthOpen(false);
         setNotice(data.message);
         return;
+      }
+      if (data.user?.isRootAdmin) {
+        setRootAdminRegistered(true);
       }
       if (data.user.role !== effectiveRole) {
         throw new Error(
@@ -1996,7 +2013,9 @@ function App() {
             {authCategory === "admin" && (
               <>
                 <h2>
-                  {authAdminType === "root" ? "👑 Root Admin Sign In" : authMode === "login" ? "🛡️ Normal Admin Sign In" : "🛡️ Register Normal Admin"}
+                  {authAdminType === "root"
+                    ? (authMode === "register" ? "👑 Register Root Admin" : "👑 Root Admin Sign In")
+                    : (authMode === "login" ? "🛡️ Normal Admin Sign In" : "🛡️ Register Normal Admin")}
                 </h2>
                 <div className="auth-admin-subtabs">
                   <button
@@ -2004,7 +2023,7 @@ function App() {
                     className={authAdminType === "root" ? "active" : ""}
                     onClick={() => {
                       setAuthAdminType("root");
-                      setAuthMode("login");
+                      setAuthMode(rootAdminRegistered ? "login" : "register");
                     }}
                   >
                     👑 Root Admin
@@ -2018,9 +2037,22 @@ function App() {
                   </button>
                 </div>
                 {authAdminType === "root" ? (
-                  <div className="auth-admin-banner">
-                    ⚡ <b>Root Admin Authority:</b> Single root administrator with master permissions to approve and manage all normal administrators.
-                  </div>
+                  <>
+                    <div className="auth-admin-banner">
+                      ⚡ <b>Root Admin Authority:</b> Single root administrator with master permissions to approve and manage all normal administrators.
+                      {!rootAdminRegistered && (
+                        <div style={{ marginTop: 4, color: "#b91c1c", fontWeight: 700 }}>
+                          No Root Admin registered yet — register first using the Root Admin Hash Password.
+                        </div>
+                      )}
+                    </div>
+                    {!rootAdminRegistered && (
+                      <div className="auth-tabs" style={{ marginBottom: 12 }}>
+                        <button type="button" className={authMode === "login" ? "active" : ""} onClick={() => setAuthMode("login")}>Sign in</button>
+                        <button type="button" className={authMode === "register" ? "active" : ""} onClick={() => setAuthMode("register")}>Register Root Admin</button>
+                      </div>
+                    )}
+                  </>
                 ) : (
                   <>
                     <div className="auth-admin-banner">
@@ -2048,7 +2080,7 @@ function App() {
                 {authRole === "kitchen_owner" && authCategory === "non_admin" && (
                   <p className="muted">Kitchen owner portal. Manage dish stocks, open/close status, and live incoming orders.</p>
                 )}
-                {authCategory === "admin" && (
+                {authCategory === "admin" && authAdminType === "normal" && (
                   <p className="muted" style={{ color: "#c2410c", fontWeight: 700 }}>
                     ⚠️ New Administrator accounts require verification and approval by the Root Admin before access is granted.
                   </p>
@@ -2058,7 +2090,7 @@ function App() {
 
             <label>Email<input name="email" type="email" required /></label>
             <label>Password<input name="password" type="password" minLength="8" required /></label>
-            {authCategory === "admin" && authAdminType === "root" && authMode === "login" && (
+            {authCategory === "admin" && authAdminType === "root" && (
               <label>
                 Root Admin Hash Password *
                 <input
@@ -2070,7 +2102,11 @@ function App() {
               </label>
             )}
             <button className="checkout" type="submit">
-              {authMode === "login" ? "Sign in" : authCategory === "admin" ? "Submit Admin Application" : "Create account"}
+              {authMode === "login"
+                ? "Sign in"
+                : authCategory === "admin"
+                  ? (authAdminType === "root" ? "Register Root Admin" : "Submit Admin Application")
+                  : "Create account"}
             </button>
           </form>
         </div>

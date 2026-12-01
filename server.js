@@ -523,6 +523,15 @@ function validateOrderPayload(body) {
   return null;
 }
 
+app.get('/api/auth/root-status', async (req, res) => {
+  try {
+    const existingRoot = await User.findOne({ isRootAdmin: true }).select('_id').lean();
+    return res.json({ rootAdminRegistered: Boolean(existingRoot) });
+  } catch (_) {
+    return res.json({ rootAdminRegistered: false });
+  }
+});
+
 app.post('/api/auth/register', authLimiter, async (req, res) => {
   try {
     const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
@@ -545,15 +554,34 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
 
-    const isRootEmail =
-      (process.env.ROOT_ADMIN_EMAIL && email === process.env.ROOT_ADMIN_EMAIL.trim().toLowerCase()) ||
-      (process.env.ADMIN_EMAIL && email === process.env.ADMIN_EMAIL.trim().toLowerCase());
+    const isTestAdminEmail =
+      process.env.NODE_ENV === 'test' &&
+      process.env.ADMIN_EMAIL &&
+      email === process.env.ADMIN_EMAIL.trim().toLowerCase();
+
+    const isConfiguredRootEmail =
+      process.env.ROOT_ADMIN_EMAIL &&
+      email === process.env.ROOT_ADMIN_EMAIL.trim().toLowerCase();
+
+    const wantsRootRegistration =
+      req.body.role === 'admin' && req.body.adminType === 'root';
 
     let assignedRole = 'customer';
     let isRootAdmin = false;
     let isApproved = true;
 
-    if (isRootEmail) {
+    if (wantsRootRegistration || isConfiguredRootEmail) {
+      const existingRoot = await User.findOne({ isRootAdmin: true }).select('_id').lean();
+      if (existingRoot) {
+        return res.status(409).json({ error: 'Root Admin is already registered. Only one Root Admin is allowed.' });
+      }
+      if (!verifyRootAdminHashPassword(req.body.rootHashPassword)) {
+        return res.status(403).json({ error: 'Valid Root Admin hash password is required to register as Root Admin' });
+      }
+      assignedRole = 'admin';
+      isRootAdmin = true;
+      isApproved = true;
+    } else if (isTestAdminEmail) {
       assignedRole = 'admin';
       isRootAdmin = true;
       isApproved = true;
@@ -2650,14 +2678,12 @@ async function ensureRootAdmin() {
     const rootName = process.env.ROOT_ADMIN_NAME || 'MOHD LARAIB SIDDIQUI';
     const rootEmail = (process.env.ROOT_ADMIN_EMAIL || 'mlaraib219@gmail.com').trim().toLowerCase();
 
-    // Ensure there is only ONE Root Admin in the system
-    await User.updateMany(
-      { isRootAdmin: true, email: { $ne: rootEmail } },
-      { $set: { isRootAdmin: false } }
-    );
-
     const existingEmail = await User.findOne({ email: rootEmail });
     if (existingEmail) {
+      await User.updateMany(
+        { isRootAdmin: true, email: { $ne: rootEmail } },
+        { $set: { isRootAdmin: false } }
+      );
       existingEmail.name = rootName;
       existingEmail.role = 'admin';
       existingEmail.isRootAdmin = true;
@@ -2665,17 +2691,10 @@ async function ensureRootAdmin() {
       await existingEmail.save();
       log('info', 'Verified single Root Admin account', { email: rootEmail, name: rootName });
     } else {
-      const passwordHash = await bcrypt.hash(process.env.ROOT_ADMIN_PASSWORD || 'LaraibRoot@2026', 12);
-      await User.create({
-        name: rootName,
-        email: rootEmail,
-        phone: '+91 9999900000',
-        passwordHash,
-        role: 'admin',
-        isRootAdmin: true,
-        isApproved: true
-      });
-      log('info', 'Created single Root Admin account', { email: rootEmail, name: rootName });
+      const existingRoot = await User.findOne({ isRootAdmin: true }).select('email').lean();
+      if (!existingRoot) {
+        log('info', 'No Root Admin registered yet; first Root Admin must register with Root Admin hash password');
+      }
     }
   } catch (err) {
     log('error', 'ensureRootAdmin failed', { error: err.message });
