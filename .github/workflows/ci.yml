@@ -53,6 +53,10 @@ jobs:
         working-directory: truehomes-app
         run: npm run test:ui
 
+      - name: Run rigorous UX tests
+        working-directory: truehomes-app
+        run: npm run test:ux
+
       - name: Run backend integration tests
         working-directory: truehomes-app
         run: npm test

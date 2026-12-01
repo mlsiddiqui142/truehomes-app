@@ -10,6 +10,13 @@ export default defineConfig({
     emptyOutDir: true,
     rollupOptions: {
       input: "index.react.html",
+      output: {
+        manualChunks(id) {
+          if (id.includes("node_modules/react") || id.includes("node_modules/react-dom")) {
+            return "vendor";
+          }
+        },
+      },
     },
   },
 });
