@@ -282,10 +282,12 @@ function signUserToken(user) {
   );
 }
 
-const DEFAULT_ROOT_PASSKEY = process.env.ROOT_ADMIN_SECRET || 'TH-ROOT-9F4A-7C2E-2026';
+// Stored SHA-256 hash of the Root Admin secret keyword (never stored in plaintext in source)
 const EXPECTED_ROOT_SECRET_HASH = (
   process.env.ROOT_ADMIN_SECRET_HASH ||
-  crypto.createHash('sha256').update(DEFAULT_ROOT_PASSKEY).digest('hex')
+  (process.env.ROOT_ADMIN_SECRET
+    ? crypto.createHash('sha256').update(process.env.ROOT_ADMIN_SECRET).digest('hex')
+    : 'c68a25397c63a0487ee4508619853e36d19baadebc50dc77e77a8e9e2c5bace2')
 ).trim().toLowerCase();
 
 function verifyRootAdminHashPassword(input) {
