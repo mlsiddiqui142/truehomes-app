@@ -236,9 +236,10 @@ app.get('/api/metrics', requireAuth, requireAdmin, (req, res) => {
 
 const apiLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: Number(process.env.API_RATE_LIMIT_MAX) || (process.env.NODE_ENV === 'test' ? 10000 : 150),
+  max: Number(process.env.API_RATE_LIMIT_MAX) || (process.env.NODE_ENV === 'test' ? 10000 : 1200),
   standardHeaders: true,
   legacyHeaders: false,
+  skip: (req) => req.path === '/health' || req.path.endsWith('/stream') || req.method === 'OPTIONS',
   message: { error: 'Too many requests from this IP. Please try again later.' }
 });
 app.use('/api/', apiLimiter);
@@ -246,6 +247,7 @@ app.use('/api/', apiLimiter);
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
+  skipSuccessfulRequests: true,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please wait 15 minutes and try again.' }
@@ -253,7 +255,7 @@ const authLimiter = rateLimit({
 
 const orderLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 15,
+  max: 60,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Order limit reached. Please wait a few minutes before placing another order.' }
@@ -2998,12 +3000,19 @@ async function ensureRootAdmin() {
 
 async function startServer() {
   try {
-    await mongoose.connect(process.env.MONGO_URI);
+    await mongoose.connect(process.env.MONGO_URI, {
+      maxPoolSize: 50,
+      minPoolSize: 5,
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 45000
+    });
     log('info', 'MongoDB connected');
     await ensureRootAdmin();
     server = app.listen(PORT, () => {
       log('info', 'TrueHomes server started', { port: PORT });
     });
+    server.keepAliveTimeout = 65000;
+    server.headersTimeout = 66000;
   } catch (err) {
     log('fatal', 'Database connection failed', { error: err.message });
     process.exit(1);

@@ -181,6 +181,8 @@ function App() {
   const [adminStreamStatus, setAdminStreamStatus] = useState("offline");
   const [adminStreamError, setAdminStreamError] = useState("");
   const [notice, setNotice] = useState("");
+  const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
   const [reviewModalOrder, setReviewModalOrder] = useState(null);
   const [foodRating, setFoodRating] = useState(5);
   const [deliveryRating, setDeliveryRating] = useState(5);
@@ -306,11 +308,23 @@ function App() {
 
   const locationWatchId = useRef(null);
   const lastLocationSentAt = useRef(0);
+  const isCheckingOutRef = useRef(false);
 
   useEffect(() => {
-    api(`/api/restaurants?search=${encodeURIComponent(search)}`)
-      .then(setRestaurants)
-      .catch(() => setNotice("Unable to load kitchens"));
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api(`/api/restaurants?search=${encodeURIComponent(search)}`)
+        .then((data) => {
+          if (!cancelled) setRestaurants(data);
+        })
+        .catch(() => {
+          if (!cancelled) setNotice("Unable to load kitchens");
+        });
+    }, search ? 200 : 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
   }, [search]);
 
   useEffect(() => {
@@ -1016,16 +1030,21 @@ function App() {
     }
   }
 
-  async function deleteProfileAddress(addressId) {
-    try {
-      const res = await api(`/api/user/addresses/${addressId}`, {
-        method: "DELETE"
-      });
-      setUser((prev) => ({ ...prev, addresses: res.addresses }));
-      setNotice("Address deleted");
-    } catch (err) {
-      setNotice(err.message || "Failed to delete address");
-    }
+  function deleteProfileAddress(addressId) {
+    const addrObj = (user?.addresses || []).find((a) => String(a._id) === String(addressId));
+    const addrLabel = addrObj?.label || "this saved address";
+    setConfirmDeleteModal({
+      title: "Delete Saved Address?",
+      message: `Are you sure you really want to delete "${addrLabel}"? This cannot be undone.`,
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/user/addresses/${addressId}`, {
+          method: "DELETE"
+        });
+        setUser((prev) => ({ ...prev, addresses: res.addresses }));
+        setNotice("Address deleted");
+      },
+    });
   }
 
   async function toggleRiderAvailability() {
@@ -1182,15 +1201,17 @@ function App() {
     }
   }
 
-  async function revokeAdmin(adminId) {
-    if (!window.confirm("Are you sure you want to revoke administrator privileges for this user?")) return;
-    try {
-      const res = await api(`/api/admin/admins/${adminId}/revoke`, { method: "PATCH" });
-      setNotice(res.message || "Admin revoked");
-      api("/api/admin/admins").then((d) => setAdminAdminsList(d.admins || [])).catch(() => {});
-    } catch (err) {
-      setNotice(err.message || "Failed to revoke admin");
-    }
+  function revokeAdmin(adminId) {
+    setConfirmDeleteModal({
+      title: "Revoke Administrator Access?",
+      message: "Are you sure you really want to revoke administrator privileges for this account? They will lose access immediately.",
+      confirmLabel: "Yes, Revoke",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/admins/${adminId}/revoke`, { method: "PATCH" });
+        setNotice(res.message || "Admin revoked");
+        api("/api/admin/admins").then((d) => setAdminAdminsList(d.admins || [])).catch(() => {});
+      },
+    });
   }
 
   async function createAdmin(e) {
@@ -1286,7 +1307,8 @@ function App() {
   }
 
   async function checkout() {
-    if (!cart.length) return;
+    if (!cart.length || isCheckingOutRef.current) return;
+    isCheckingOutRef.current = true;
     try {
       const restaurantId = cart[0].restaurantId;
       const order = await api("/api/orders", {
@@ -1370,6 +1392,8 @@ function App() {
       playOrderChime();
     } catch (error) {
       setNotice(error.message);
+    } finally {
+      isCheckingOutRef.current = false;
     }
   }
 
@@ -1768,9 +1792,28 @@ function App() {
       </header>
 
       {notice && (
-        <button className="notice" onClick={() => setNotice("")}>
-          {notice}
-        </button>
+        <div
+          className={`snackbar notice ${
+            /fail|error|invalid|unable|block|lock|denied|cannot|required|missing|too many/i.test(notice)
+              ? "snackbar-error"
+              : "snackbar-success"
+          }`}
+          role="status"
+          aria-live="polite"
+        >
+          <span className="snackbar-icon" aria-hidden="true">
+            {/fail|error|invalid|unable|block|lock|denied|cannot|required|missing|too many/i.test(notice) ? "⚠️" : "✅"}
+          </span>
+          <span className="snackbar-text">{notice}</span>
+          <button
+            type="button"
+            className="snackbar-close"
+            onClick={() => setNotice("")}
+            aria-label="Dismiss notification"
+          >
+            ×
+          </button>
+        </div>
       )}
 
       <main>
@@ -2919,6 +2962,59 @@ function App() {
             <span className="mobile-nav-label">{user ? (user.name ? user.name.split(" ")[0] : "Profile") : "Sign In"}</span>
           </button>
         </nav>
+
+        {confirmDeleteModal && (
+          <div
+            className="modal-backdrop confirm-delete-backdrop"
+            onMouseDown={() => !confirmBusy && setConfirmDeleteModal(null)}
+          >
+            <div
+              className="modal confirm-delete-modal"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="confirm-delete-title"
+              onMouseDown={(e) => e.stopPropagation()}
+            >
+              <div className="confirm-delete-header">
+                <span className="confirm-delete-icon" aria-hidden="true">🗑️</span>
+                <div>
+                  <h3 id="confirm-delete-title">{confirmDeleteModal.title}</h3>
+                  <p className="muted" style={{ margin: "6px 0 0", fontSize: 14 }}>
+                    {confirmDeleteModal.message}
+                  </p>
+                </div>
+              </div>
+              <div className="confirm-delete-actions">
+                <button
+                  type="button"
+                  className="ghost-btn"
+                  disabled={confirmBusy}
+                  onClick={() => setConfirmDeleteModal(null)}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="danger-confirm-btn"
+                  disabled={confirmBusy}
+                  onClick={async () => {
+                    setConfirmBusy(true);
+                    try {
+                      await confirmDeleteModal.onConfirm();
+                      setConfirmDeleteModal(null);
+                    } catch (err) {
+                      setNotice(err.message || "Action failed");
+                    } finally {
+                      setConfirmBusy(false);
+                    }
+                  }}
+                >
+                  {confirmBusy ? "Deleting..." : (confirmDeleteModal.confirmLabel || "Delete")}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 }
