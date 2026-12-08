@@ -1,6 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
+import AuthModal from "./components/AuthModal";
+import AdminDashboard from "./components/AdminDashboard";
+import DeliveryDashboard from "./components/DeliveryDashboard";
+import KitchenPortal from "./components/KitchenPortal";
+import ProfileModal from "./components/ProfileModal";
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -169,6 +174,7 @@ function App() {
   const [partnerApplications, setPartnerApplications] = useState([]);
   const [partnerApplicationsError, setPartnerApplicationsError] = useState("");
   const [pendingKitchenOwners, setPendingKitchenOwners] = useState([]);
+  const [pendingKitchens, setPendingKitchens] = useState([]);
   const [sharingOrderId, setSharingOrderId] = useState("");
   const [locationError, setLocationError] = useState("");
   const [adminOrders, setAdminOrders] = useState([]);
@@ -371,7 +377,7 @@ function App() {
     if (!kitchenOpen || (user?.role !== "kitchen_owner" && user?.role !== "admin")) return;
     api("/api/kitchen/my")
       .then(setMyKitchen)
-      .catch((err) => setNotice(err.message));
+      .catch(() => setMyKitchen(null));
     api("/api/kitchen/my/orders")
       .then(setKitchenOrders)
       .catch(() => {});
@@ -452,6 +458,9 @@ function App() {
       .catch((error) => setPartnerApplicationsError(error.message));
     api("/api/admin/kitchen-owners/pending")
       .then(setPendingKitchenOwners)
+      .catch(() => {});
+    api("/api/admin/kitchens/pending")
+      .then(setPendingKitchens)
       .catch(() => {});
     api("/api/coupons/active")
       .then(setAdminCouponsList)
@@ -1116,6 +1125,17 @@ function App() {
       api("/api/admin/users").then(setAdminUsersList).catch(() => {});
     } catch (err) {
       setNotice(err.message || "Failed to approve kitchen owner");
+    }
+  }
+
+  async function approveSubmittedKitchen(restaurantId) {
+    try {
+      const res = await api(`/api/admin/kitchens/${restaurantId}/approve`, { method: "PATCH" });
+      setNotice(res.message || "Kitchen approved and live!");
+      api("/api/admin/kitchens/pending").then(setPendingKitchens).catch(() => {});
+      api(`/api/restaurants?search=${encodeURIComponent(search)}`).then(setRestaurants).catch(() => {});
+    } catch (err) {
+      setNotice(err.message || "Failed to approve kitchen");
     }
   }
 
@@ -2070,945 +2090,108 @@ function App() {
         </aside>
       )}
 
-      {authOpen && (
-        <div className="modal-backdrop" onMouseDown={() => setAuthOpen(false)}>
-          <form className="modal" onSubmit={login} onMouseDown={(event) => event.stopPropagation()}>
-            <button type="button" className="close" onClick={() => setAuthOpen(false)}>×</button>
+      <AuthModal
+        authOpen={authOpen}
+        setAuthOpen={setAuthOpen}
+        authCategory={authCategory}
+        setAuthCategory={setAuthCategory}
+        authRole={authRole}
+        setAuthRole={setAuthRole}
+        authMode={authMode}
+        setAuthMode={setAuthMode}
+        authAdminType={authAdminType}
+        setAuthAdminType={setAuthAdminType}
+        rootAdminRegistered={rootAdminRegistered}
+        login={login}
+      />
 
-            {/* TWO PRIMARY SECTIONS: Non-Admin vs Admin Portal */}
-            <div className="auth-main-category-toggle">
-              <button
-                type="button"
-                className={`auth-category-btn ${authCategory === "non_admin" ? "active" : ""}`}
-                onClick={() => {
-                  setAuthCategory("non_admin");
-                  setAuthRole("customer");
-                  setAuthMode("login");
-                }}
-              >
-                👥 Non-Admin Access
-              </button>
-              <button
-                type="button"
-                className={`auth-category-btn ${authCategory === "admin" ? "active" : ""}`}
-                onClick={() => {
-                  setAuthCategory("admin");
-                  setAuthRole("admin");
-                  setAuthMode(authAdminType === "root" && !rootAdminRegistered ? "register" : "login");
-                }}
-              >
-                🛡️ Admin Portal
-              </button>
-            </div>
-
-            {/* SECTION 1: NON-ADMIN (Customer, Delivery Partner, Kitchen Owner) */}
-            {authCategory === "non_admin" && (
-              <>
-                <h2>
-                  {authMode === "login"
-                    ? `Sign in as ${authRole === "customer" ? "Customer" : authRole === "delivery_partner" ? "Delivery Partner" : "Kitchen Owner"}`
-                    : authRole === "delivery_partner"
-                      ? "Apply as Delivery Partner"
-                      : authRole === "kitchen_owner"
-                        ? "Register Kitchen Owner"
-                        : "Create Customer Account"}
-                </h2>
-                <div className="auth-role-tabs">
-                  {[
-                    ["customer", "👤 Customer"],
-                    ["delivery_partner", "🛵 Delivery Partner"],
-                    ["kitchen_owner", "🍳 Kitchen Owner"],
-                  ].map(([role, label]) => (
-                    <button
-                      type="button"
-                      key={role}
-                      className={authRole === role ? "active" : ""}
-                      onClick={() => {
-                        setAuthRole(role);
-                        setAuthMode("login");
-                      }}
-                    >{label}</button>
-                  ))}
-                </div>
-                <div className="auth-tabs">
-                  <button type="button" className={authMode === "login" ? "active" : ""} onClick={() => setAuthMode("login")}>Sign in</button>
-                  <button type="button" className={authMode === "register" ? "active" : ""} onClick={() => setAuthMode("register")}>
-                    {authRole === "delivery_partner" ? "Apply" : "Register"}
-                  </button>
-                </div>
-              </>
-            )}
-
-            {/* SECTION 2: ADMIN (Root Admin & Normal Admin) */}
-            {authCategory === "admin" && (
-              <>
-                <h2>
-                  {authAdminType === "root"
-                    ? (authMode === "register" ? "👑 Register Root Admin" : "👑 Root Admin Sign In")
-                    : (authMode === "login" ? "🛡️ Normal Admin Sign In" : "🛡️ Register Normal Admin")}
-                </h2>
-                <div className="auth-admin-subtabs">
-                  <button
-                    type="button"
-                    className={authAdminType === "root" ? "active" : ""}
-                    onClick={() => {
-                      setAuthAdminType("root");
-                      setAuthMode(rootAdminRegistered ? "login" : "register");
-                    }}
-                  >
-                    👑 Root Admin
-                  </button>
-                  <button
-                    type="button"
-                    className={authAdminType === "normal" ? "active" : ""}
-                    onClick={() => setAuthAdminType("normal")}
-                  >
-                    🛡️ Normal Admin
-                  </button>
-                </div>
-                {authAdminType === "root" ? (
-                  <>
-                    <div className="auth-admin-banner">
-                      ⚡ <b>Root Admin Authority:</b> Single root administrator with master permissions to approve and manage all normal administrators.
-                      {!rootAdminRegistered && (
-                        <div style={{ marginTop: 4, color: "#b91c1c", fontWeight: 700 }}>
-                          No Root Admin registered yet — register first using the Root Admin Hash Password.
-                        </div>
-                      )}
-                    </div>
-                    {!rootAdminRegistered && (
-                      <div className="auth-tabs" style={{ marginBottom: 12 }}>
-                        <button type="button" className={authMode === "login" ? "active" : ""} onClick={() => setAuthMode("login")}>Sign in</button>
-                        <button type="button" className={authMode === "register" ? "active" : ""} onClick={() => setAuthMode("register")}>Register Root Admin</button>
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <>
-                    <div className="auth-admin-banner">
-                      🛡️ <b>Normal Admin:</b> Manages orders, restaurants, customers, and delivery partners. Requires Root Admin approval.
-                    </div>
-                    <div className="auth-tabs" style={{ marginBottom: 12 }}>
-                      <button type="button" className={authMode === "login" ? "active" : ""} onClick={() => setAuthMode("login")}>Admin Sign in</button>
-                      <button type="button" className={authMode === "register" ? "active" : ""} onClick={() => setAuthMode("register")}>Register Admin</button>
-                    </div>
-                  </>
-                )}
-              </>
-            )}
-
-            {authMode === "register" && (
-              <>
-                <label>Name<input name="name" minLength="2" maxLength="60" required /></label>
-                <label>Phone<input name="phone" minLength="10" maxLength="15" required /></label>
-                {authRole === "customer" && authCategory === "non_admin" && (
-                  <label>Referral Code (Optional)<input name="referralCode" placeholder="e.g. THA1B2" maxLength="12" /></label>
-                )}
-                {authRole === "delivery_partner" && authCategory === "non_admin" && (
-                  <p className="muted">Partner access starts after admin approval. GPS is shared only after you start it for an active delivery.</p>
-                )}
-                {authRole === "kitchen_owner" && authCategory === "non_admin" && (
-                  <p className="muted">Kitchen owner access starts after Normal Admin or Root Admin approval. Manage dish stocks, open/close status, and live incoming orders.</p>
-                )}
-                {authCategory === "admin" && authAdminType === "normal" && (
-                  <p className="muted" style={{ color: "#c2410c", fontWeight: 700 }}>
-                    ⚠️ New Administrator accounts require verification and approval by the Root Admin before access is granted.
-                  </p>
-                )}
-              </>
-            )}
-
-            <label>Email<input name="email" type="email" required /></label>
-            <label>Password<input name="password" type="password" minLength="8" required /></label>
-            {authCategory === "admin" && authAdminType === "root" && (
-              <label>
-                Root Admin Hash Password *
-                <input
-                  name="rootHashPassword"
-                  type="password"
-                  placeholder="Enter Root Admin hash key"
-                  required
-                />
-              </label>
-            )}
-            <button className="checkout" type="submit">
-              {authMode === "login"
-                ? "Sign in"
-                : authCategory === "admin"
-                  ? (authAdminType === "root" ? "Register Root Admin" : "Submit Admin Application")
-                  : "Create account"}
-            </button>
-          </form>
-        </div>
-      )}
-
-      {adminOpen && (
-        <div className="modal-backdrop" onMouseDown={() => setAdminOpen(false)}>
-          <section className="admin-modal" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="admin-dashboard-heading">
-              <div>
-                <h2>Admin Control Center</h2>
-                <p className="muted">
-                  Live orders, delivery partner applications, and kitchen management
-                </p>
-              </div>
-              <div className="admin-dashboard-actions">
-                <span className={`admin-stream-status ${adminStreamStatus}`}>
-                  {adminStreamStatus === "live"
-                    ? "Live updates"
-                    : adminStreamStatus === "connecting"
-                      ? "Connecting…"
-                      : adminStreamStatus === "reconnecting"
-                        ? "Reconnecting…"
-                        : adminStreamStatus === "error"
-                          ? "Connection error"
-                          : "Offline"}
-                </span>
-                <button type="button" className="close" onClick={() => setAdminOpen(false)}>×</button>
-              </div>
-            </div>
-
-            {/* Admin Tabs */}
-            <div className="admin-tab-row">
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "orders" ? "active" : ""}`}
-                onClick={() => setAdminActiveTab("orders")}
-              >
-                Live Orders ({adminOrders.length})
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "users" ? "active" : ""}`}
-                onClick={() => {
-                  setAdminActiveTab("users");
-                  api("/api/admin/users").then(setAdminUsersList).catch(() => {});
-                }}
-              >
-                👥 Users Directory ({adminUsersList.length})
-              </button>
-              {user?.isRootAdmin && (
-                <button
-                  type="button"
-                  className={`admin-nav-tab ${adminActiveTab === "root-console" ? "active" : ""}`}
-                  style={{
-                    background: adminActiveTab === "root-console" ? "#9d174d" : "#fdf2f8",
-                    color: adminActiveTab === "root-console" ? "#ffffff" : "#9d174d",
-                    borderColor: "#f472b6"
-                  }}
-                  onClick={() => {
-                    setAdminActiveTab("root-console");
-                    api("/api/admin/admins").then((d) => setAdminAdminsList(d.admins || [])).catch(() => {});
-                  }}
-                >
-                  👑 Root Admin Console
-                </button>
-              )}
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "applications" ? "active" : ""}`}
-                onClick={() => setAdminActiveTab("applications")}
-              >
-                Applications ({partnerApplications.length + pendingKitchenOwners.length})
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "add-kitchen" ? "active" : ""}`}
-                onClick={() => setAdminActiveTab("add-kitchen")}
-              >
-                + Add Kitchen
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "add-dish" ? "active" : ""}`}
-                onClick={() => setAdminActiveTab("add-dish")}
-              >
-                + Add Dish to Menu
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "coupons" ? "active" : ""}`}
-                onClick={() => {
-                  setAdminActiveTab("coupons");
-                  api("/api/coupons/active").then(setAdminCouponsList).catch(() => {});
-                }}
-              >
-                Manage Coupons
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "analytics" ? "active" : ""}`}
-                onClick={() => {
-                  setAdminActiveTab("analytics");
-                  api("/api/admin/analytics").then(setAdminAnalytics).catch(() => {});
-                }}
-              >
-                📊 Analytics
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${adminActiveTab === "reviews" ? "active" : ""}`}
-                onClick={() => {
-                  setAdminActiveTab("reviews");
-                  api("/api/admin/reviews").then(setAdminReviews).catch(() => {});
-                }}
-              >
-                ⭐ Reviews ({adminReviews.length})
-              </button>
-            </div>
-
-            {adminStreamError && (
-              <p className="admin-stream-error" role="alert">{adminStreamError}</p>
-            )}
-
-            {/* TAB: Users & Partners Directory */}
-            {adminActiveTab === "users" && (
-              <div className="admin-form-card" style={{ marginTop: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 10, marginBottom: 14 }}>
-                  <div>
-                    <h3 style={{ margin: 0, fontSize: 16, fontWeight: 800 }}>👥 Users & Partners Directory</h3>
-                    <p className="muted" style={{ margin: "2px 0 0", fontSize: 12 }}>
-                      View complete registered profiles of customers, delivery partners, and kitchen owners
-                    </p>
-                  </div>
-                  <div style={{ display: "flex", gap: 6 }}>
-                    {["all", "customer", "delivery_partner", "kitchen_owner"].map((f) => (
-                      <button
-                        type="button"
-                        key={f}
-                        style={{
-                          padding: "6px 12px",
-                          borderRadius: 8,
-                          fontSize: 11,
-                          fontWeight: 700,
-                          border: "1px solid #cbd5e1",
-                          background: adminUserFilter === f ? "#ea580c" : "#f8fafc",
-                          color: adminUserFilter === f ? "#fff" : "#475569",
-                          cursor: "pointer"
-                        }}
-                        onClick={() => setAdminUserFilter(f)}
-                      >
-                        {f === "all" ? "All Users" : f === "customer" ? "Customers" : f === "delivery_partner" ? "Delivery Partners" : "Kitchen Owners"}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {adminUsersList.length === 0 ? (
-                  <p className="muted">No users found.</p>
-                ) : (
-                  adminUsersList
-                    .filter((u) => adminUserFilter === "all" || u.role === adminUserFilter)
-                    .map((u) => (
-                      <div key={u._id} className="admin-user-card">
-                        <div className="admin-user-header">
-                          <div className="admin-user-info">
-                            {u.avatar ? (
-                              <img src={u.avatar} alt="" className="admin-user-avatar" />
-                            ) : (
-                              <span className="admin-user-avatar">{u.name?.charAt(0).toUpperCase() || "U"}</span>
-                            )}
-                            <div>
-                              <strong style={{ fontSize: 14, color: "#0f172a" }}>{u.name}</strong>
-                              <div style={{ fontSize: 12, color: "#64748b" }}>{u.email} {u.phone && `· ${u.phone}`}</div>
-                            </div>
-                          </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                            <span className={`admin-user-badge ${u.role === "customer" ? "badge-customer" : u.role === "delivery_partner" ? "badge-partner" : "badge-kitchen"}`}>
-                              {u.role === "customer" ? "👤 Customer" : u.role === "delivery_partner" ? "🛵 Delivery Rider" : "🍳 Kitchen Owner"}
-                            </span>
-                            <span style={{ fontSize: 11, fontWeight: 700, color: u.isApproved ? "#059669" : "#c2410c" }}>
-                              {u.isApproved ? "✅ Approved" : "⏳ Pending Approval"}
-                            </span>
-                            {!u.isApproved && (
-                              <button
-                                type="button"
-                                style={{ padding: "4px 10px", background: "#059669", color: "#fff", border: 0, borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: "pointer" }}
-                                onClick={() => approveUser(u._id)}
-                              >
-                                Approve
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              style={{ padding: "4px 10px", background: "#f1f5f9", color: "#334155", border: "1px solid #cbd5e1", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                              onClick={() => toggleUserStatus(u._id)}
-                            >
-                              {u.isAvailable !== false ? "Active" : "Disabled"}
-                            </button>
-                          </div>
-                        </div>
-
-                        <div className="admin-user-details">
-                          <div><b>Wallet Balance:</b> ₹{u.walletBalance || 0}</div>
-                          <div><b>Dietary:</b> {u.dietaryPreference || "All"}</div>
-                          <div><b>Gender:</b> {u.gender || "N/A"}</div>
-                          <div><b>DOB:</b> {u.dateOfBirth || "N/A"}</div>
-                          {u.bio && <div style={{ gridColumn: "1 / -1" }}><b>Bio:</b> “{u.bio}”</div>}
-                          <div style={{ gridColumn: "1 / -1" }}>
-                            <b>Addresses ({(u.addresses || []).length}):</b>{" "}
-                            {(u.addresses || []).length === 0
-                              ? "None saved"
-                              : u.addresses.map((a) => `${a.label}: ${a.address}`).join(" | ")}
-                          </div>
-                        </div>
-                      </div>
-                    ))
-                )}
-              </div>
-            )}
-
-            {/* TAB: Root Admin Console */}
-            {adminActiveTab === "root-console" && user?.isRootAdmin && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 16, marginTop: 14 }}>
-                <div style={{ background: "#fdf2f8", border: "1px solid #f472b6", borderRadius: 12, padding: "14px 18px", color: "#831843" }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 15, fontWeight: 800, marginBottom: 4 }}>
-                    <span>👑</span>
-                    <span>Root Administrator Master Console</span>
-                  </div>
-                  <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
-                    You hold <b>exclusive Root Admin authority</b>. Only you can authorize, create, and revoke administrator accounts. Normal administrators cannot add other admins or access this console.
-                  </p>
-                </div>
-
-                {/* Admins List */}
-                <div className="admin-form-card">
-                  <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>System Administrators ({adminAdminsList.length})</h3>
-                  {adminAdminsList.map((adm) => (
-                    <div key={adm._id} className="admin-user-card" style={{ borderLeft: adm.isRootAdmin ? "4px solid #db2777" : "4px solid #ea580c" }}>
-                      <div className="admin-user-header">
-                        <div className="admin-user-info">
-                          <span className="admin-user-avatar" style={{ background: adm.isRootAdmin ? "#be185d" : "#ea580c" }}>
-                            {adm.isRootAdmin ? "👑" : "🛡️"}
-                          </span>
-                          <div>
-                            <strong style={{ fontSize: 14 }}>{adm.name}</strong>
-                            <div style={{ fontSize: 12, color: "#64748b" }}>{adm.email} {adm.phone && `· ${adm.phone}`}</div>
-                          </div>
-                        </div>
-                        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
-                          <span className={`admin-user-badge ${adm.isRootAdmin ? "badge-root" : "badge-admin"}`}>
-                            {adm.isRootAdmin ? "👑 ROOT ADMIN (System Owner)" : "🛡️ Admin"}
-                          </span>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: adm.isApproved ? "#059669" : "#c2410c" }}>
-                            {adm.isApproved ? "✅ Approved" : "⏳ Pending Root Approval"}
-                          </span>
-                          {!adm.isApproved && (
-                            <button
-                              type="button"
-                              style={{ padding: "4px 10px", background: "#059669", color: "#fff", border: 0, borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: "pointer" }}
-                              onClick={() => approveAdmin(adm._id)}
-                            >
-                              Approve Admin
-                            </button>
-                          )}
-                          {!adm.isRootAdmin && (
-                            <button
-                              type="button"
-                              style={{ padding: "4px 10px", background: "#fee2e2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                              onClick={() => revokeAdmin(adm._id)}
-                            >
-                              Revoke Admin
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Provision New Admin Form */}
-                <form className="admin-form-card" onSubmit={createAdmin}>
-                  <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Directly Assign / Authorize New Administrator</h3>
-                  <div className="admin-form-grid">
-                    <div>
-                      <label>Full Name *</label>
-                      <input
-                        required
-                        placeholder="e.g. Ananya Sen"
-                        value={newAdminName}
-                        onChange={(e) => setNewAdminName(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label>Email Address *</label>
-                      <input
-                        required
-                        type="email"
-                        placeholder="e.g. ananya.admin@truehomes.local"
-                        value={newAdminEmail}
-                        onChange={(e) => setNewAdminEmail(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label>Phone Number *</label>
-                      <input
-                        required
-                        placeholder="e.g. +91 9876543210"
-                        value={newAdminPhone}
-                        onChange={(e) => setNewAdminPhone(e.target.value)}
-                      />
-                    </div>
-                    <div>
-                      <label>Initial Password *</label>
-                      <input
-                        required
-                        type="password"
-                        placeholder="Min 8 characters"
-                        value={newAdminPassword}
-                        onChange={(e) => setNewAdminPassword(e.target.value)}
-                      />
-                    </div>
-                  </div>
-                  <button type="submit" className="checkout" style={{ width: "auto", padding: "10px 24px", marginTop: 12 }}>
-                    Authorise New Administrator
-                  </button>
-                </form>
-              </div>
-            )}
-
-        
-
-            {/* TAB: Add Kitchen Form */}
-            {adminActiveTab === "add-kitchen" && (
-              <form className="admin-form-card" onSubmit={createRestaurant}>
-                <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Add New Restaurant / Cloud Kitchen</h3>
-                <div className="admin-form-grid">
-                  <div>
-                    <label>Kitchen Name *</label>
-                    <input
-                      required
-                      placeholder="e.g. Royal Biryani Darbar"
-                      value={newKitchenName}
-                      onChange={(e) => setNewKitchenName(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Cuisines (comma separated) *</label>
-                    <input
-                      required
-                      placeholder="e.g. Biryani, Mughlai, Kebabs"
-                      value={newKitchenCuisines}
-                      onChange={(e) => setNewKitchenCuisines(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Delivery Time (mins)</label>
-                    <input
-                      type="number"
-                      min="10"
-                      max="90"
-                      value={newKitchenTime}
-                      onChange={(e) => setNewKitchenTime(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Cost for Two (₹)</label>
-                    <input
-                      type="number"
-                      min="50"
-                      max="5000"
-                      value={newKitchenCost}
-                      onChange={(e) => setNewKitchenCost(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Location</label>
-                    <input
-                      placeholder="e.g. Indirapuram, Ghaziabad"
-                      value={newKitchenLocation}
-                      onChange={(e) => setNewKitchenLocation(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Cover Image URL (optional)</label>
-                    <input
-                      placeholder="https://..."
-                      value={newKitchenImage}
-                      onChange={(e) => setNewKitchenImage(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>
-                  Save & Publish Kitchen
-                </button>
-              </form>
-            )}
-
-        
-
-            {/* TAB: Add Dish Form */}
-            {adminActiveTab === "add-dish" && (
-              <form className="admin-form-card" onSubmit={createDish}>
-                <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Add Dish to Kitchen Menu</h3>
-                <div className="admin-form-grid">
-                  <div>
-                    <label>Target Kitchen *</label>
-                    <select
-                      value={dishTargetRestaurantId || (restaurants[0]?._id || "")}
-                      onChange={(e) => setDishTargetRestaurantId(e.target.value)}
-                    >
-                      {restaurants.map((r) => (
-                        <option key={r._id} value={r._id}>{r.name}</option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label>Dish Name *</label>
-                    <input
-                      required
-                      placeholder="e.g. Butter Chicken Gravy"
-                      value={newDishName}
-                      onChange={(e) => setNewDishName(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Price (₹) *</label>
-                    <input
-                      type="number"
-                      min="1"
-                      required
-                      value={newDishPrice}
-                      onChange={(e) => setNewDishPrice(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Category</label>
-                    <input
-                      placeholder="e.g. Mains, Starters, Breads"
-                      value={newDishCategory}
-                      onChange={(e) => setNewDishCategory(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div style={{ display: "flex", gap: 16, margin: "8px 0 12px" }}>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textTransform: "none", fontSize: 12 }}>
-                    <input
-                      type="checkbox"
-                      checked={newDishIsVeg}
-                      onChange={(e) => setNewDishIsVeg(e.target.checked)}
-                    />
-                    🌱 Pure Vegetarian
-                  </label>
-                  <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textTransform: "none", fontSize: 12 }}>
-                    <input
-                      type="checkbox"
-                      checked={newDishIsBestseller}
-                      onChange={(e) => setNewDishIsBestseller(e.target.checked)}
-                    />
-                    ★ Bestseller Dish
-                  </label>
-                </div>
-                <div style={{ marginBottom: 12 }}>
-                  <label>Description (optional)</label>
-                  <input
-                    placeholder="Short description of ingredients or preparation…"
-                    value={newDishDesc}
-                    onChange={(e) => setNewDishDesc(e.target.value)}
-                  />
-                </div>
-                <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>
-                  Add Dish to Menu
-                </button>
-              </form>
-            )}
-
-        
-
-            {/* TAB: Manage Coupons */}
-            {adminActiveTab === "coupons" && (
-              <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-                <form className="admin-form-card" onSubmit={createCoupon}>
-                  <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Create Promotional Coupon</h3>
-                  <div className="admin-form-grid">
-                    <div>
-                      <label>Coupon Code *</label>
-                      <input
-                        required
-                        placeholder="e.g. FESTIVE40"
-                        value={newCouponCode}
-                        onChange={(e) => setNewCouponCode(e.target.value.toUpperCase())}
-                      />
-                    </div>
-                    <div>
-                      <label>Discount % *</label>
-                      <input
-                        type="number"
-                        min="0"
-                        max="100"
-                        value={newCouponDiscount}
-                        onChange={(e) => setNewCouponDiscount(Number(e.target.value))}
-                        disabled={newCouponFreeDel}
-                      />
-                    </div>
-                    <div>
-                      <label>Max Discount (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={newCouponMaxDisc}
-                        onChange={(e) => setNewCouponMaxDisc(Number(e.target.value))}
-                        disabled={newCouponFreeDel}
-                      />
-                    </div>
-                    <div>
-                      <label>Min Order Value (₹)</label>
-                      <input
-                        type="number"
-                        min="0"
-                        value={newCouponMinOrder}
-                        onChange={(e) => setNewCouponMinOrder(Number(e.target.value))}
-                      />
-                    </div>
-                  </div>
-                  <div style={{ display: "flex", gap: 16, alignItems: "center", marginBottom: 12 }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 6, cursor: "pointer", textTransform: "none", fontSize: 13, fontWeight: 600 }}>
-                      <input
-                        type="checkbox"
-                        checked={newCouponFreeDel}
-                        onChange={(e) => setNewCouponFreeDel(e.target.checked)}
-                        style={{ width: "auto" }}
-                      />
-                      Is Free Delivery Coupon
-                    </label>
-                  </div>
-                  <div style={{ marginBottom: 12 }}>
-                    <label>Description / Terms</label>
-                    <input
-                      placeholder="e.g. 40% OFF up to ₹150 on orders above ₹199"
-                      value={newCouponDesc}
-                      onChange={(e) => setNewCouponDesc(e.target.value)}
-                    />
-                  </div>
-                  <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>
-                    Create Coupon
-                  </button>
-                </form>
-
-                <div className="admin-form-card" style={{ padding: 12 }}>
-                  <h3 style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 800 }}>Active Coupons ({adminCouponsList.length})</h3>
-                  {adminCouponsList.length === 0 ? (
-                    <p className="muted">No active coupons found.</p>
-                  ) : (
-                    <table className="admin-coupon-table">
-                      <thead>
-                        <tr>
-                          <th>Code</th>
-                          <th>Benefit</th>
-                          <th>Min Order</th>
-                          <th>Description</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {adminCouponsList.map((c, idx) => (
-                          <tr key={c.code || idx}>
-                            <td><span className="coupon-badge">{c.code}</span></td>
-                            <td>
-                              {c.isFreeDelivery
-                                ? "Free Delivery"
-                                : `${c.discountPercent}% OFF (max ₹${c.maxDiscount || 500})`}
-                            </td>
-                            <td>₹{c.minOrderValue || 0}</td>
-                            <td className="muted">{c.description || "—"}</td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  )}
-
-        
-                </div>
-              </div>
-            )}
-
-        
-
-            {/* TAB: Analytics & Revenue */}
-            {adminActiveTab === "analytics" && (
-              <div className="admin-analytics-view">
-                {!adminAnalytics ? (
-                  <p className="muted" style={{ padding: 20 }}>Loading business metrics…</p>
-                ) : (
-                  <>
-                    <div className="analytics-metrics-grid">
-                      <div className="metric-box">
-                        <span className="metric-title">Total Orders</span>
-                        <span className="metric-val">{adminAnalytics.totalOrders}</span>
-                        <span className="metric-sub">{adminAnalytics.deliveredOrders} delivered</span>
-                      </div>
-                      <div className="metric-box highlight">
-                        <span className="metric-title">Gross Revenue</span>
-                        <span className="metric-val">₹{adminAnalytics.totalRevenue.toLocaleString()}</span>
-                        <span className="metric-sub">Net delivered order value</span>
-                      </div>
-                      <div className="metric-box">
-                        <span className="metric-title">Rider Tips</span>
-                        <span className="metric-val">₹{adminAnalytics.totalTips.toLocaleString()}</span>
-                        <span className="metric-sub">100% passed to riders</span>
-                      </div>
-                      <div className="metric-box">
-                        <span className="metric-title">Active Kitchens</span>
-                        <span className="metric-val">{adminAnalytics.activeKitchens}</span>
-                        <span className="metric-sub">Onboarded partners</span>
-                      </div>
-                    </div>
-
-                    <div className="admin-form-card" style={{ marginTop: 14 }}>
-                      <h3 style={{ margin: "0 0 10px", fontSize: 14, fontWeight: 800 }}>Top Selling Items</h3>
-                      {(!adminAnalytics.topItems || adminAnalytics.topItems.length === 0) ? (
-                        <p className="muted">No sales recorded yet.</p>
-                      ) : (
-                        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                          {adminAnalytics.topItems.map((item, idx) => (
-                            <div key={item._id || idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #f1f5f9", paddingBottom: 6 }}>
-                              <span style={{ fontSize: 13, fontWeight: 700, color: "#1e293b" }}>
-                                #{idx + 1} {item._id}
-                              </span>
-                              <span style={{ fontSize: 12, color: "#64748b" }}>
-                                <b>{item.count}</b> orders (₹{item.volume.toLocaleString()})
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-
-        
-                    </div>
-                  </>
-                )}
-
-        
-              </div>
-            )}
-
-        
-
-            {/* TAB: Customer Reviews & Ratings */}
-            {adminActiveTab === "reviews" && (
-              <div className="admin-form-card" style={{ marginTop: 14 }}>
-                <h3 style={{ margin: "0 0 12px", fontSize: 16, fontWeight: 800 }}>
-                  Customer Reviews & Ratings ({adminReviews.length})
-                </h3>
-                {adminReviews.length === 0 ? (
-                  <p className="muted">No customer reviews submitted yet.</p>
-                ) : (
-                  <div style={{ display: "grid", gap: 10, maxHeight: 420, overflowY: "auto" }}>
-                    {adminReviews.map((rev) => (
-                      <div key={rev._id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 12 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}>
-                          <div>
-                            <strong>Order #{rev.orderCode}</strong>
-                            <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>by {rev.reviewerName}</span>
-                          </div>
-                          <span style={{ fontSize: 12, color: "#94a3b8" }}>{new Date(rev.createdAt).toLocaleDateString()}</span>
-                        </div>
-                        <div style={{ display: "flex", gap: 16, margin: "6px 0", fontSize: 13 }}>
-                          <span>🍲 Food Rating: <b>{"★".repeat(rev.foodRating || 5)}</b> ({rev.foodRating}/5)</span>
-                          {rev.deliveryRating && (
-                            <span>🛵 Delivery Rating: <b>{"★".repeat(rev.deliveryRating)}</b> ({rev.deliveryRating}/5)</span>
-                          )}
-                        </div>
-                        {rev.comment && (
-                          <p style={{ margin: "6px 0 0", fontSize: 13, color: "#334155", fontStyle: "italic" }}>
-                            "{rev.comment}"
-                          </p>
-                        )}
-                        <div style={{ fontSize: 11, color: "#64748b", marginTop: 6, display: "flex", gap: 12 }}>
-                          {rev.restaurantId?.name && <span>Kitchen: <b>{rev.restaurantId.name}</b></span>}
-                          {rev.deliveryPartnerName && <span>Rider: <b>{rev.deliveryPartnerName}</b></span>}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB: Rider & Kitchen Owner Applications */}
-            {adminActiveTab === "applications" && (
-              <section className="partner-approval-section">
-                <h3>Delivery partner applications</h3>
-                {partnerApplicationsError && <p className="admin-stream-error" role="alert">{partnerApplicationsError}</p>}
-                {partnerApplications.length === 0 ? (
-                  <p className="muted">No pending delivery partner applications.</p>
-                ) : (
-                  <div className="partner-application-list">
-                    {partnerApplications.map((partner) => (
-                      <article className="partner-application" key={partner._id}>
-                        <div><strong>{partner.name}</strong><span>{partner.email} · {partner.phone || "No phone"}</span></div>
-                        <button type="button" onClick={() => approvePartner(partner._id)}>Approve</button>
-                      </article>
-                    ))}
-                  </div>
-                )}
-
-                <h3 style={{ marginTop: 22 }}>Kitchen owner applications</h3>
-                {pendingKitchenOwners.length === 0 ? (
-                  <p className="muted">No pending kitchen owner applications.</p>
-                ) : (
-                  <div className="partner-application-list">
-                    {pendingKitchenOwners.map((owner) => (
-                      <article className="partner-application" key={owner._id}>
-                        <div><strong>{owner.name}</strong><span>{owner.email} · {owner.phone || "No phone"}</span></div>
-                        <button type="button" onClick={() => approveKitchenOwner(owner._id)}>Approve Kitchen Owner</button>
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-
-        
-
-            {/* TAB: Live Orders */}
-            {adminActiveTab === "orders" && (
-              adminOrders.length === 0 ? (
-                <p className="muted">
-                  {adminStreamStatus === "live"
-                    ? "No orders found."
-                    : "Loading orders…"}
-                </p>
-              ) : (
-                <div className="admin-order-list">
-                  {adminOrders.map((order) => (
-                    <article className="admin-order" key={order._id}>
-                      <div>
-                        <strong>{order.orderCode}</strong>
-                        <span className={`order-status ${String(order.status).toLowerCase()}`}>
-                          {order.status} · {order.paymentStatus}
-                        </span>
-                      </div>
-                      <p><b>Customer:</b> {order.customerName || "Not provided"}</p>
-                      <p><b>Phone:</b> {order.customerPhone || "Not provided"}</p>
-                      <p><b>Address:</b> {order.deliveryAddress || "Not provided"}</p>
-                      <p><b>Restaurant:</b> {order.restaurantName}</p>
-                      <p><b>Items:</b> {(order.items || []).map((item) => `${item.name} ×${item.qty}`).join(", ") || "Not provided"}</p>
-                      <p><b>Total:</b> ₹{order.grandTotal}</p>
-                      <p><b>Placed:</b> {order.createdAt ? new Date(order.createdAt).toLocaleString() : "Not provided"}</p>
-                      {order.assignedPartnerId && <p><b>Delivery partner:</b> {order.assignedPartnerName || "Assigned"}</p>}
-                      {order.status === "CONFIRMED" && (
-                        <button type="button" className="partner-action" onClick={() => sendOrderToPartnerQueue(order)}>
-                          Send to partner claim queue
-                        </button>
-                      )}
-
-        
-                      {order.status === "PREPARING" && !order.assignedPartnerId && (
-                        <p className="muted">Available in the delivery partner claim queue.</p>
-                      )}
-
-        
-                      {order.assignedPartnerId && <LiveDeliveryMap order={order} />}
-                    </article>
-                  ))}
-                </div>
-              )
-            )}
-
-        
-          </section>
-        </div>
-      )}
+      <AdminDashboard
+        adminOpen={adminOpen}
+        setAdminOpen={setAdminOpen}
+        adminStreamStatus={adminStreamStatus}
+        adminActiveTab={adminActiveTab}
+        setAdminActiveTab={setAdminActiveTab}
+        adminOrders={adminOrders}
+        adminUsersList={adminUsersList}
+        setAdminUsersList={setAdminUsersList}
+        user={user}
+        adminAdminsList={adminAdminsList}
+        setAdminAdminsList={setAdminAdminsList}
+        partnerApplications={partnerApplications}
+        pendingKitchenOwners={pendingKitchenOwners}
+        pendingKitchens={pendingKitchens}
+        setAdminCouponsList={setAdminCouponsList}
+        setAdminAnalytics={setAdminAnalytics}
+        adminReviews={adminReviews}
+        setAdminReviews={setAdminReviews}
+        adminStreamError={adminStreamError}
+        adminUserFilter={adminUserFilter}
+        setAdminUserFilter={setAdminUserFilter}
+        approveUser={approveUser}
+        toggleUserStatus={toggleUserStatus}
+        approveAdmin={approveAdmin}
+        revokeAdmin={revokeAdmin}
+        createAdmin={createAdmin}
+        newAdminName={newAdminName}
+        setNewAdminName={setNewAdminName}
+        newAdminEmail={newAdminEmail}
+        setNewAdminEmail={setNewAdminEmail}
+        newAdminPhone={newAdminPhone}
+        setNewAdminPhone={setNewAdminPhone}
+        newAdminPassword={newAdminPassword}
+        setNewAdminPassword={setNewAdminPassword}
+        createRestaurant={createRestaurant}
+        newKitchenName={newKitchenName}
+        setNewKitchenName={setNewKitchenName}
+        newKitchenCuisines={newKitchenCuisines}
+        setNewKitchenCuisines={setNewKitchenCuisines}
+        newKitchenTime={newKitchenTime}
+        setNewKitchenTime={setNewKitchenTime}
+        newKitchenCost={newKitchenCost}
+        setNewKitchenCost={setNewKitchenCost}
+        newKitchenLocation={newKitchenLocation}
+        setNewKitchenLocation={setNewKitchenLocation}
+        newKitchenImage={newKitchenImage}
+        setNewKitchenImage={setNewKitchenImage}
+        createDish={createDish}
+        dishTargetRestaurantId={dishTargetRestaurantId}
+        setDishTargetRestaurantId={setDishTargetRestaurantId}
+        restaurants={restaurants}
+        newDishName={newDishName}
+        setNewDishName={setNewDishName}
+        newDishPrice={newDishPrice}
+        setNewDishPrice={setNewDishPrice}
+        newDishCategory={newDishCategory}
+        setNewDishCategory={setNewDishCategory}
+        newDishIsVeg={newDishIsVeg}
+        setNewDishIsVeg={setNewDishIsVeg}
+        newDishIsBestseller={newDishIsBestseller}
+        setNewDishIsBestseller={setNewDishIsBestseller}
+        newDishDesc={newDishDesc}
+        setNewDishDesc={setNewDishDesc}
+        createCoupon={createCoupon}
+        newCouponCode={newCouponCode}
+        setNewCouponCode={setNewCouponCode}
+        newCouponDiscount={newCouponDiscount}
+        setNewCouponDiscount={setNewCouponDiscount}
+        newCouponFreeDel={newCouponFreeDel}
+        setNewCouponFreeDel={setNewCouponFreeDel}
+        newCouponMaxDisc={newCouponMaxDisc}
+        setNewCouponMaxDisc={setNewCouponMaxDisc}
+        newCouponMinOrder={newCouponMinOrder}
+        setNewCouponMinOrder={setNewCouponMinOrder}
+        newCouponDesc={newCouponDesc}
+        setNewCouponDesc={setNewCouponDesc}
+        adminCouponsList={adminCouponsList}
+        adminAnalytics={adminAnalytics}
+        partnerApplicationsError={partnerApplicationsError}
+        approvePartner={approvePartner}
+        approveKitchenOwner={approveKitchenOwner}
+        approveSubmittedKitchen={approveSubmittedKitchen}
+        sendOrderToPartnerQueue={sendOrderToPartnerQueue}
+        LiveDeliveryMap={LiveDeliveryMap}
+        api={api}
+      />
 
       {customerOrdersOpen && (
         <div className="modal-backdrop" onMouseDown={() => setCustomerOrdersOpen(false)}>
@@ -3117,142 +2300,25 @@ function App() {
         </div>
       )}
 
-      {deliveryOpen && user?.role === "delivery_partner" && (
-        <div className="modal-backdrop" onMouseDown={() => setDeliveryOpen(false)}>
-          <section className="admin-modal delivery-modal" onMouseDown={(event) => event.stopPropagation()}>
-            <div className="admin-dashboard-heading">
-              <div>
-                <h2>Delivery partner</h2>
-                <p className="muted">Claim an order to see its customer details.</p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <button
-                  type="button"
-                  className={`duty-status-pill ${user?.isAvailable !== false ? "online" : "offline"}`}
-                  onClick={toggleRiderAvailability}
-                  title="Click to toggle active duty availability"
-                >
-                  <span>{user?.isAvailable !== false ? "🟢 Online" : "🔴 Offline"}</span>
-                </button>
-                <button type="button" className="close" onClick={() => setDeliveryOpen(false)}>×</button>
-              </div>
-            </div>
-            {partnerOrdersError && <p className="admin-stream-error" role="alert">{partnerOrdersError}</p>}
-            {locationError && <p className="admin-stream-error" role="alert">{locationError}</p>}
-            {partnerOrders.length === 0 ? <p className="muted">No open or assigned orders right now.</p> : (
-              <div className="admin-order-list">
-                {partnerOrders.map((order) => {
-                  const assignedToMe = String(order.assignedPartnerId || "") === String(user.id);
-                  return (
-                    <article className="admin-order" key={order._id}>
-                      <div>
-                        <strong>{order.orderCode}</strong>
-                        <span className={`order-status ${String(order.status).toLowerCase()}`}>{order.status}</span>
-                      </div>
-                      <p><b>Restaurant:</b> {order.restaurantName}</p>
-                      <p><b>Items:</b> {(order.items || []).map((item) => `${item.name} ×${item.qty}`).join(", ")}</p>
-                      {assignedToMe ? (
-                        <>
-                          <p><b>Customer:</b> {order.customerName}</p>
-                          <p><b>Phone:</b> {order.customerPhone}</p>
-                          <p><b>Address:</b> {order.deliveryAddress}</p>
-                          {order.status === "PREPARING" && (
-                            <button type="button" className="partner-action" onClick={() => updateDeliveryStatus(order, "OUT_FOR_DELIVERY")}>
-                              Start delivery
-                            </button>
-                          )}
-
-        
-                          {order.status === "OUT_FOR_DELIVERY" && (
-                            <>
-                              <div className="partner-actions">
-                                <button
-                                  type="button"
-                                  className="partner-action"
-                                  onClick={() => startLocationSharing(order)}
-                                  disabled={sharingOrderId === String(order._id)}
-                                >
-                                  {sharingOrderId === String(order._id) ? "GPS sharing on" : "Start GPS sharing"}
-                                </button>
-                                {sharingOrderId === String(order._id) && (
-                                  <button type="button" className="partner-action secondary" onClick={stopLocationSharing}>Stop sharing</button>
-                                )}
-
-        
-                                <button
-                                  type="button"
-                                  className="partner-action secondary chat-btn"
-                                  onClick={() => setChatOrderCode(order.orderCode)}
-                                >
-                                  💬 Chat Customer
-                                </button>
-                                <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                                  <input
-                                    placeholder="4-digit OTP"
-                                    maxLength={4}
-                                    value={riderDeliveryOtp[order._id] || ""}
-                                    onChange={(e) => setRiderDeliveryOtp({ ...riderDeliveryOtp, [order._id]: e.target.value })}
-                                    style={{ width: 85, padding: "6px 8px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12, textAlign: "center" }}
-                                  />
-                                  <button
-                                    type="button"
-                                    className="partner-action secondary"
-                                    onClick={() => updateDeliveryStatus(order, "DELIVERED")}
-                                  >
-                                    Verify & Deliver
-                                  </button>
-                                </div>
-                              </div>
-                              <LiveDeliveryMap order={order} />
-                            </>
-                          )}
-
-        
-                          {order.status === "DELIVERED" && <p className="muted">Delivery complete.</p>}
-                        </>
-                      ) : (
-                        <button type="button" className="partner-action" onClick={() => claimDeliveryOrder(order)}>Claim order</button>
-                      )}
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-
-            {/* Rider's Received Customer Ratings & Reviews */}
-            <div style={{ marginTop: 20, borderTop: "2px solid #e2e8f0", paddingTop: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>
-                  ⭐ Customer Delivery Reviews ({deliveryReviews.length})
-                </h3>
-                {deliveryReviews.length > 0 && (
-                  <span style={{ fontSize: 13, color: "#15803d", fontWeight: 700 }}>
-                    Avg: {(deliveryReviews.reduce((sum, r) => sum + (r.deliveryRating || 5), 0) / deliveryReviews.length).toFixed(1)} ★
-                  </span>
-                )}
-              </div>
-              {deliveryReviews.length === 0 ? (
-                <p className="muted" style={{ fontSize: 12 }}>No customer delivery feedback received yet.</p>
-              ) : (
-                <div style={{ display: "grid", gap: 8, maxHeight: 180, overflowY: "auto" }}>
-                  {deliveryReviews.map((rev) => (
-                    <div key={rev._id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: 10, fontSize: 12 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between" }}>
-                        <strong>Order #{rev.orderCode}</strong>
-                        <span style={{ color: "#eab308", fontWeight: 800 }}>{"★".repeat(rev.deliveryRating || 5)} ({rev.deliveryRating || 5}/5)</span>
-                      </div>
-                      {rev.comment && <p style={{ margin: "4px 0 0", color: "#334155", fontStyle: "italic" }}>"{rev.comment}"</p>}
-                      <small style={{ color: "#94a3b8" }}>By {rev.reviewerName} · {new Date(rev.createdAt).toLocaleDateString()}</small>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-
-        
-          </section>
-        </div>
-      )}
+      <DeliveryDashboard
+        deliveryOpen={deliveryOpen}
+        setDeliveryOpen={setDeliveryOpen}
+        user={user}
+        toggleRiderAvailability={toggleRiderAvailability}
+        partnerOrdersError={partnerOrdersError}
+        locationError={locationError}
+        partnerOrders={partnerOrders}
+        updateDeliveryStatus={updateDeliveryStatus}
+        startLocationSharing={startLocationSharing}
+        stopLocationSharing={stopLocationSharing}
+        sharingOrderId={sharingOrderId}
+        setChatOrderCode={setChatOrderCode}
+        riderDeliveryOtp={riderDeliveryOtp}
+        setRiderDeliveryOtp={setRiderDeliveryOtp}
+        claimDeliveryOrder={claimDeliveryOrder}
+        deliveryReviews={deliveryReviews}
+        LiveDeliveryMap={LiveDeliveryMap}
+      />
 
       {/* Standalone Order Tracker Modal by Code */}
       {trackerOpen && (
@@ -3459,194 +2525,25 @@ function App() {
         </div>
       )}
       {/* Kitchen Owner Portal Modal */}
-      {kitchenOpen && (user?.role === "kitchen_owner" || user?.role === "admin") && (
-        <div className="modal-backdrop" onMouseDown={() => setKitchenOpen(false)}>
-          <section className="admin-modal" style={{ maxWidth: 640 }} onMouseDown={(e) => e.stopPropagation()}>
-            <div className="admin-dashboard-heading">
-              <div>
-                <h2>🍳 Kitchen Partner Portal</h2>
-                <p className="muted">
-                  {myKitchen ? myKitchen.name : "Loading kitchen…"} · {myKitchen?.location || "Indirapuram, Ghaziabad"}
-                </p>
-              </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                {myKitchen && (
-                  <button
-                    type="button"
-                    className={`duty-status-pill ${myKitchen.isOpen !== false ? "online" : "offline"}`}
-                    onClick={toggleKitchenDuty}
-                    title="Toggle Kitchen Open/Closed"
-                  >
-                    <span>{myKitchen.isOpen !== false ? "🟢 Kitchen Open" : "🔴 Closed"}</span>
-                  </button>
-                )}
-                <button type="button" className="close" onClick={() => setKitchenOpen(false)}>×</button>
-              </div>
-            </div>
-
-            {/* Portal Tab Navigation */}
-            <div className="admin-tab-row" style={{ marginBottom: 14 }}>
-              <button
-                type="button"
-                className={`admin-nav-tab ${kitchenTab === "orders" ? "active" : ""}`}
-                onClick={() => setKitchenTab("orders")}
-              >
-                Orders ({kitchenOrders.length})
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${kitchenTab === "menu" ? "active" : ""}`}
-                onClick={() => setKitchenTab("menu")}
-              >
-                Menu Items ({(myKitchen?.menu || []).length})
-              </button>
-              <button
-                type="button"
-                className={`admin-nav-tab ${kitchenTab === "reviews" ? "active" : ""}`}
-                onClick={() => {
-                  setKitchenTab("reviews");
-                  api("/api/kitchen/my/reviews").then(setKitchenReviews).catch(() => {});
-                }}
-              >
-                Customer Reviews ({kitchenReviews.length})
-              </button>
-            </div>
-
-            {/* TAB 1: Live Kitchen Orders */}
-            {kitchenTab === "orders" && (
-              <div>
-                {kitchenOrders.length === 0 ? (
-                  <p className="muted" style={{ padding: "20px 0", textAlign: "center" }}>No active or past orders for your kitchen yet.</p>
-                ) : (
-                  <div className="admin-order-list" style={{ maxHeight: 420, overflowY: "auto" }}>
-                    {kitchenOrders.map((ord) => (
-                      <article className="admin-order" key={ord._id}>
-                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                          <strong>Order #{ord.orderCode}</strong>
-                          <span className={`order-status ${String(ord.status).toLowerCase()}`}>{ord.status}</span>
-                        </div>
-                        <p style={{ margin: "4px 0" }}>
-                          <b>Items:</b> {(ord.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}
-                        </p>
-                        <p style={{ margin: "4px 0" }}>
-                          <b>Amount:</b> ₹{ord.grandTotal} ({ord.paymentMethod})
-                        </p>
-                        <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
-                          <b>Customer:</b> {ord.customerName || "Customer"} {ord.customerPhone && `· ${ord.customerPhone}`}
-                        </p>
-                        <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
-                          <b>Address:</b> {ord.deliveryAddress || "Not provided"}
-                        </p>
-                        <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
-                          <b>Delivery Partner:</b> {ord.assignedPartnerName || "Awaiting rider assignment"}
-                        </p>
-
-                        <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
-                          {["PLACED", "CONFIRMED"].includes(ord.status) && (
-                            <button
-                              type="button"
-                              className="partner-action"
-                              onClick={() => approveKitchenOrder(ord._id)}
-                            >
-                              ✅ Approve &amp; Notify Delivery Partner
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="partner-action secondary chat-btn"
-                            onClick={() => setChatOrderCode(ord.orderCode)}
-                          >
-                            💬 Chat Order
-                          </button>
-                        </div>
-
-                        {/* Live Location of Delivery Partner shown to Kitchen Owner */}
-                        {ord.status === "OUT_FOR_DELIVERY" && ord.deliveryLocation && (
-                          <div style={{ marginTop: 10, background: "#fff7ed", padding: 8, borderRadius: 8, border: "1px solid #fdba74" }}>
-                            <p style={{ margin: "0 0 6px", fontSize: 12, fontWeight: 700, color: "#ea580c" }}>
-                              🛵 Live Rider GPS Location (En Route to Customer):
-                            </p>
-                            <LiveDeliveryMap order={ord} />
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* TAB 2: Menu Items Availability */}
-            {kitchenTab === "menu" && (
-              <div>
-                <p className="muted" style={{ fontSize: 12, marginBottom: 10 }}>Toggle item stock on or off in real-time:</p>
-                <div style={{ display: "grid", gap: 8, maxHeight: 400, overflowY: "auto" }}>
-                  {(myKitchen?.menu || []).map((dish) => (
-                    <div
-                      key={dish._id}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        alignItems: "center",
-                        background: "#f8fafc",
-                        border: "1px solid #e2e8f0",
-                        borderRadius: 10,
-                        padding: "10px 14px"
-                      }}
-                    >
-                      <div>
-                        <strong>{dish.name}</strong>
-                        <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>₹{dish.price} ({dish.category})</span>
-                        <div style={{ fontSize: 11, color: dish.isAvailable !== false ? "#16a34a" : "#dc2626", fontWeight: 700 }}>
-                          {dish.isAvailable !== false ? "● In Stock" : "○ Out of Stock"}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className={`partner-action ${dish.isAvailable !== false ? "" : "secondary"}`}
-                        onClick={() => toggleDishStock(dish._id)}
-                        style={{ padding: "6px 12px", fontSize: 12 }}
-                      >
-                        {dish.isAvailable !== false ? "Mark Out of Stock" : "Mark In Stock"}
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            {/* TAB 3: Kitchen Customer Reviews */}
-            {kitchenTab === "reviews" && (
-              <div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-                  <h3 style={{ margin: 0, fontSize: 15 }}>Customer Ratings & Feedback ({kitchenReviews.length})</h3>
-                  {kitchenReviews.length > 0 && (
-                    <span style={{ color: "#eab308", fontWeight: 800 }}>
-                      Avg: {(kitchenReviews.reduce((sum, r) => sum + r.foodRating, 0) / kitchenReviews.length).toFixed(1)} ★
-                    </span>
-                  )}
-                </div>
-                {kitchenReviews.length === 0 ? (
-                  <p className="muted" style={{ padding: "20px 0", textAlign: "center" }}>No customer reviews received yet for your kitchen.</p>
-                ) : (
-                  <div style={{ display: "grid", gap: 10, maxHeight: 400, overflowY: "auto" }}>
-                    {kitchenReviews.map((rev) => (
-                      <div key={rev._id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: 12 }}>
-                        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: 4 }}>
-                          <strong>Order #{rev.orderCode}</strong>
-                          <span style={{ color: "#eab308", fontWeight: 700 }}>{"★".repeat(rev.foodRating || 5)} ({rev.foodRating}/5)</span>
-                        </div>
-                        {rev.comment && <p style={{ margin: "4px 0", fontSize: 13, color: "#334155", fontStyle: "italic" }}>"{rev.comment}"</p>}
-                        <small style={{ color: "#94a3b8" }}>By {rev.reviewerName} · {new Date(rev.createdAt).toLocaleDateString()}</small>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+      <KitchenPortal
+        kitchenOpen={kitchenOpen}
+        setKitchenOpen={setKitchenOpen}
+        user={user}
+        myKitchen={myKitchen}
+        setMyKitchen={setMyKitchen}
+        toggleKitchenDuty={toggleKitchenDuty}
+        kitchenTab={kitchenTab}
+        setKitchenTab={setKitchenTab}
+        kitchenOrders={kitchenOrders}
+        approveKitchenOrder={approveKitchenOrder}
+        setChatOrderCode={setChatOrderCode}
+        LiveDeliveryMap={LiveDeliveryMap}
+        toggleDishStock={toggleDishStock}
+        kitchenReviews={kitchenReviews}
+        setKitchenReviews={setKitchenReviews}
+        api={api}
+        setNotice={setNotice}
+      />
 
       {/* Invoice / Tax Receipt Modal */}
       {invoiceOrder && (
@@ -3845,511 +2742,49 @@ function App() {
       )}
 
       {/* Swiggy/Zomato/Zepto-style Profile & Address Manager Modal */}
-      {profileOpen && user && (
-        <div className="modal-backdrop" onMouseDown={() => setProfileOpen(false)}>
-          <section className="profile-modal enhanced-profile-modal" onMouseDown={(e) => e.stopPropagation()}>
-            {/* Modal Header */}
-            <div className="admin-dashboard-heading" style={{ borderBottom: "1px solid #e2e8f0", paddingBottom: 12, marginBottom: 14 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                <div className="profile-avatar-wrapper">
-                  {user.avatar ? (
-                    <img src={user.avatar} alt={user.name} className="profile-avatar-img" />
-                  ) : (
-                    <div className="profile-avatar-placeholder">
-                      {user.name ? user.name.charAt(0).toUpperCase() : "U"}
-                    </div>
-                  )}
-                  <span className="profile-role-badge">
-                    {user.role === "admin" ? "🛡️ Admin" : user.role === "delivery_partner" ? "🛵 Delivery" : user.role === "kitchen_owner" ? "🍳 Kitchen" : "🌟 Foodie"}
-                  </span>
-                </div>
-                <div>
-                  <h2 style={{ margin: 0, fontSize: 20 }}>{user.name}</h2>
-                  <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
-                    {user.email} {user.phone && `· ${user.phone}`}
-                  </p>
-                </div>
-              </div>
-              <button type="button" className="close" onClick={() => setProfileOpen(false)}>×</button>
-            </div>
-
-            {/* Quick Stats Banner (Wallet, Orders, Role) */}
-            <div className="profile-quick-stats">
-              <div className="stat-pill">
-                <span className="stat-icon">💰</span>
-                <div>
-                  <small>Wallet Balance</small>
-                  <strong>₹{user.walletBalance || walletData.balance || 0}</strong>
-                </div>
-              </div>
-              <div className="stat-pill">
-                <span className="stat-icon">📦</span>
-                <div>
-                  <small>Saved Addresses</small>
-                  <strong>{(user.addresses || []).length} Places</strong>
-                </div>
-              </div>
-              <div className="stat-pill">
-                <span className="stat-icon">🥗</span>
-                <div>
-                  <small>Dietary Mode</small>
-                  <strong style={{ textTransform: "capitalize" }}>{(user.dietaryPreference || "All").replace("_", " ")}</strong>
-                </div>
-              </div>
-            </div>
-
-            {hasActiveTransaction && (
-              <div className="profile-active-order-lock" style={{ margin: "12px 0 6px" }}>
-                🔒 <b>Profile & Address Updates Locked:</b> You currently have an active order or delivery transaction running. Profile and address modifications are temporarily locked until delivery is completed.
-              </div>
-            )}
-
-            {/* Navigation Tabs (Zomato/Swiggy style) */}
-            <div className="profile-nav-tabs">
-              <button
-                type="button"
-                className={`profile-tab-btn ${profileActiveTab === "overview" ? "active" : ""}`}
-                onClick={() => setProfileActiveTab("overview")}
-              >
-                📋 Overview
-              </button>
-              <button
-                type="button"
-                className={`profile-tab-btn ${profileActiveTab === "edit" ? "active" : ""}`}
-                onClick={() => {
-                  setProfileNameInput(user.name || "");
-                  setProfilePhoneInput(user.phone || "");
-                  setProfileAvatarInput(user.avatar || "");
-                  setProfileBioInput(user.bio || "");
-                  setProfileDietaryInput(user.dietaryPreference || "all");
-                  setProfileDobInput(user.dateOfBirth || "");
-                  setProfileGenderInput(user.gender || "prefer_not_to_say");
-                  setProfileActiveTab("edit");
-                }}
-              >
-                ✏️ Edit Profile
-              </button>
-              <button
-                type="button"
-                className={`profile-tab-btn ${profileActiveTab === "addresses" ? "active" : ""}`}
-                onClick={() => setProfileActiveTab("addresses")}
-              >
-                📍 Addresses ({(user.addresses || []).length})
-              </button>
-              <button
-                type="button"
-                className={`profile-tab-btn ${profileActiveTab === "preferences" ? "active" : ""}`}
-                onClick={() => setProfileActiveTab("preferences")}
-              >
-                ⚙️ Preferences
-              </button>
-            </div>
-
-            {/* TAB 1: OVERVIEW / READ PROFILE */}
-            {profileActiveTab === "overview" && (
-              <div className="profile-tab-content">
-                <div className="profile-details-grid">
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Full Name</span>
-                    <span className="detail-value">{user.name}</span>
-                  </div>
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Registered Email</span>
-                    <span className="detail-value">{user.email}</span>
-                  </div>
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Phone Number</span>
-                    <span className="detail-value">{user.phone || "Not set (Click Edit to add)"}</span>
-                  </div>
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Account Role</span>
-                    <span className="detail-value" style={{ textTransform: "capitalize" }}>
-                      {String(user.role).replace("_", " ")}
-                    </span>
-                  </div>
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Dietary Preference</span>
-                    <span className="detail-value" style={{ textTransform: "capitalize" }}>
-                      {user.dietaryPreference === "veg_only" ? "🟢 Pure Veg" : user.dietaryPreference === "vegan" ? "🌱 Vegan" : user.dietaryPreference === "non_veg" ? "🍗 Non-Veg" : "🍽️ No Restriction (All)"}
-                    </span>
-                  </div>
-                  <div className="profile-detail-item">
-                    <span className="detail-label">Birthday</span>
-                    <span className="detail-value">{user.dateOfBirth || "Add birthday for special offers"}</span>
-                  </div>
-                  {user.bio && (
-                    <div className="profile-detail-item" style={{ gridColumn: "1 / -1" }}>
-                      <span className="detail-label">Bio / Food Tagline</span>
-                      <span className="detail-value">“{user.bio}”</span>
-                    </div>
-                  )}
-                </div>
-
-                <div style={{ marginTop: 16, display: "flex", gap: 10 }}>
-                  <button
-                    type="button"
-                    className="partner-action"
-                    onClick={() => setProfileActiveTab("edit")}
-                    style={{ flex: 1, padding: "10px 18px", fontSize: 13 }}
-                  >
-                    ✏️ Edit Personal Info & Photo
-                  </button>
-                  <button
-                    type="button"
-                    className="pill"
-                    onClick={() => setProfileActiveTab("addresses")}
-                    style={{ padding: "10px 18px", fontSize: 13, border: "1px solid #cbd5e1" }}
-                  >
-                    📍 Manage Addresses
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {/* TAB 2: EDIT PROFILE FORM */}
-            {profileActiveTab === "edit" && (
-              <form className="profile-tab-content" onSubmit={updateProfile}>
-                <div className="avatar-picker-section">
-                  <label style={{ fontSize: 13, fontWeight: 700, display: "block", marginBottom: 6 }}>
-                    Profile Photo / Avatar
-                  </label>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 10 }}>
-                    {profileAvatarInput ? (
-                      <img src={profileAvatarInput} alt="Preview" className="avatar-preview-circle" />
-                    ) : (
-                      <div className="avatar-preview-circle placeholder">
-                        {profileNameInput ? profileNameInput.charAt(0).toUpperCase() : "U"}
-                      </div>
-                    )}
-                    <input
-                      type="url"
-                      value={profileAvatarInput}
-                      onChange={(e) => setProfileAvatarInput(e.target.value)}
-                      placeholder="Paste image URL (https://...)"
-                      style={{ flex: 1, padding: 8, borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 13 }}
-                    />
-                  </div>
-                  {/* Preset Avatar Suggestions */}
-                  <div style={{ display: "flex", gap: 8, alignItems: "center", marginBottom: 14 }}>
-                    <small style={{ color: "#64748b" }}>Presets:</small>
-                    {[
-                      { icon: "👨‍🍳", url: "https://images.unsplash.com/photo-1577219491135-ce391730fb2c?w=150" },
-                      { icon: "🍕", url: "https://images.unsplash.com/photo-1513104890138-7c749659a591?w=150" },
-                      { icon: "🧑‍💼", url: "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150" },
-                      { icon: "🛵", url: "https://images.unsplash.com/photo-1526367790999-0150786686a2?w=150" }
-                    ].map((p, idx) => (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => setProfileAvatarInput(p.url)}
-                        style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", borderRadius: "50%", width: 32, height: 32, cursor: "pointer", fontSize: 16 }}
-                        title="Use preset"
-                      >
-                        {p.icon}
-                      </button>
-                    ))}
-                    {profileAvatarInput && (
-                      <button
-                        type="button"
-                        onClick={() => setProfileAvatarInput("")}
-                        style={{ background: "none", border: "none", color: "#ef4444", fontSize: 11, cursor: "pointer" }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                <div className="admin-form-grid" style={{ marginBottom: 12 }}>
-                  <div>
-                    <label>Full Name *</label>
-                    <input
-                      value={profileNameInput}
-                      onChange={(e) => setProfileNameInput(e.target.value)}
-                      placeholder="Your full name"
-                      required
-                    />
-                  </div>
-                  <div>
-                    <label>Phone Number</label>
-                    <input
-                      value={profilePhoneInput}
-                      onChange={(e) => setProfilePhoneInput(e.target.value)}
-                      placeholder="+91 9876543210"
-                    />
-                  </div>
-                  <div>
-                    <label>Date of Birth</label>
-                    <input
-                      type="date"
-                      value={profileDobInput}
-                      onChange={(e) => setProfileDobInput(e.target.value)}
-                    />
-                  </div>
-                  <div>
-                    <label>Gender</label>
-                    <select
-                      value={profileGenderInput}
-                      onChange={(e) => setProfileGenderInput(e.target.value)}
-                      style={{ width: "100%", padding: 10, borderRadius: 10, border: "1px solid #cbd5e1", fontSize: 13 }}
-                    >
-                      <option value="prefer_not_to_say">Prefer not to say</option>
-                      <option value="female">Female</option>
-                      <option value="male">Male</option>
-                      <option value="other">Other</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div style={{ marginBottom: 14 }}>
-                  <label>Bio / Food Motto</label>
-                  <input
-                    value={profileBioInput}
-                    onChange={(e) => setProfileBioInput(e.target.value)}
-                    placeholder="e.g. Biryani lover & chai enthusiast"
-                    maxLength={160}
-                    style={{ width: "100%", padding: 10, borderRadius: 10, border: "1px solid #cbd5e1", fontSize: 13 }}
-                  />
-                  <small style={{ color: "#94a3b8", display: "block", marginTop: 4 }}>
-                    {160 - profileBioInput.length} characters remaining
-                  </small>
-                </div>
-
-                <div style={{ display: "flex", gap: 10 }}>
-                  <button
-                    type="submit"
-                    className="partner-action"
-                    style={{ flex: 1, padding: "10px 20px", opacity: hasActiveTransaction ? 0.6 : 1 }}
-                    disabled={hasActiveTransaction}
-                  >
-                    {hasActiveTransaction ? "🔒 Locked during active order" : "💾 Save Profile Changes"}
-                  </button>
-                  <button
-                    type="button"
-                    className="pill"
-                    onClick={() => setProfileActiveTab("overview")}
-                    style={{ padding: "10px 18px", border: "1px solid #cbd5e1" }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </form>
-            )}
-
-            {/* TAB 3: SAVED ADDRESSES (Add, View, Edit, Delete) */}
-            {profileActiveTab === "addresses" && (
-              <div className="profile-tab-content">
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-                  <h3 style={{ margin: 0, fontSize: 14 }}>Your Delivery Locations ({(user.addresses || []).length})</h3>
-                  <small style={{ color: "#64748b" }}>Zomato/Swiggy instant select</small>
-                </div>
-
-                {(!user.addresses || user.addresses.length === 0) ? (
-                  <p className="muted" style={{ fontSize: 13, textAlign: "center", padding: "16px 0" }}>
-                    No saved addresses found. Add your Home, Work, or Friends' place below!
-                  </p>
-                ) : (
-                  <div style={{ maxHeight: 220, overflowY: "auto", marginBottom: 14, paddingRight: 4 }}>
-                    {user.addresses.map((a) => (
-                      <div className="address-item-card" key={a._id || a.address}>
-                        <div style={{ flex: 1 }}>
-                          <span className="addr-label">
-                            {a.label === "Home" ? "🏠 Home" : a.label === "Office" || a.label === "Work" ? "🏢 Work" : "📍 " + (a.label || "Other")}
-                          </span>
-                          <span style={{ fontSize: 13, color: "#1e293b", fontWeight: 500, display: "block", marginTop: 4 }}>
-                            {a.address}
-                          </span>
-                          {selectedAddress === a.address && (
-                            <span style={{ fontSize: 11, color: "#16a34a", fontWeight: 700 }}>✓ Selected for current delivery</span>
-                          )}
-                        </div>
-                        <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
-                          <button
-                            type="button"
-                            className="addr-action-btn select-btn"
-                            onClick={() => {
-                              setSelectedAddress(a.address);
-                              setNotice(`Selected address: ${a.label} (${a.address})`);
-                            }}
-                            title="Select as current address"
-                          >
-                            Select
-                          </button>
-                          {a._id && (
-                            <button
-                              type="button"
-                              className="addr-action-btn edit-btn"
-                              disabled={hasActiveTransaction}
-                              style={{ opacity: hasActiveTransaction ? 0.5 : 1 }}
-                              onClick={() => {
-                                setEditingAddrId(a._id);
-                                setEditAddrLabel(a.label || "Home");
-                                setEditAddrText(a.address);
-                              }}
-                              title={hasActiveTransaction ? "Locked during active order" : "Edit address"}
-                            >
-                              ✏️
-                            </button>
-                          )}
-                          {a._id && (
-                            <button
-                              type="button"
-                              className="addr-delete-btn"
-                              disabled={hasActiveTransaction}
-                              style={{ opacity: hasActiveTransaction ? 0.5 : 1 }}
-                              onClick={() => deleteProfileAddress(a._id)}
-                              title={hasActiveTransaction ? "Locked during active order" : "Delete address"}
-                            >
-                              ✕
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Edit Existing Address Inline Form */}
-                {editingAddrId && (
-                  <form onSubmit={saveEditedAddress} className="address-edit-box">
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
-                      <strong style={{ fontSize: 13, color: "#ea580c" }}>Edit Saved Address</strong>
-                      <button
-                        type="button"
-                        onClick={() => setEditingAddrId(null)}
-                        style={{ background: "none", border: "none", color: "#64748b", cursor: "pointer", fontSize: 12 }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                    <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                      <select
-                        value={editAddrLabel}
-                        onChange={(e) => setEditAddrLabel(e.target.value)}
-                        style={{ width: 110, padding: 8, borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}
-                      >
-                        <option value="Home">Home</option>
-                        <option value="Office">Office</option>
-                        <option value="Hostel">Hostel</option>
-                        <option value="Other">Other</option>
-                      </select>
-                      <input
-                        value={editAddrText}
-                        onChange={(e) => setEditAddrText(e.target.value)}
-                        placeholder="House/Flat No, Area, Landmark, City..."
-                        style={{ flex: 1, padding: 8, borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}
-                        required
-                      />
-                    </div>
-                    <button type="submit" className="partner-action" style={{ padding: "6px 16px", fontSize: 12 }}>
-                      ✓ Save Changes
-                    </button>
-                  </form>
-                )}
-
-                {/* Add New Address Sub-form */}
-                <form onSubmit={addProfileAddress} style={{ borderTop: "1px dashed #cbd5e1", paddingTop: 12, marginTop: 10 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: "#475569", display: "block", marginBottom: 6 }}>
-                    + Add New Delivery Location
-                  </span>
-                  <div style={{ display: "flex", gap: 8, marginBottom: 8 }}>
-                    <select
-                      value={profileAddrLabel}
-                      onChange={(e) => setProfileAddrLabel(e.target.value)}
-                      style={{ width: 110, padding: 8, borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}
-                    >
-                      <option value="Home">Home</option>
-                      <option value="Office">Office</option>
-                      <option value="Hostel">Hostel</option>
-                      <option value="Other">Other</option>
-                    </select>
-                    <input
-                      value={profileAddrText}
-                      onChange={(e) => setProfileAddrText(e.target.value)}
-                      placeholder="House/Flat no, Floor, Street, Landmark..."
-                      style={{ flex: 1, padding: 8, borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}
-                      required
-                    />
-                  </div>
-                  <button
-                    type="submit"
-                    className="partner-action"
-                    style={{ padding: "6px 18px", fontSize: 12, opacity: hasActiveTransaction ? 0.6 : 1 }}
-                    disabled={hasActiveTransaction}
-                  >
-                    {hasActiveTransaction ? "🔒 Locked" : "+ Save Address"}
-                  </button>
-                </form>
-              </div>
-            )}
-
-            {/* TAB 4: PREFERENCES (Food dietary, Notifications) */}
-            {profileActiveTab === "preferences" && (
-              <div className="profile-tab-content">
-                <div className="profile-section-card" style={{ marginBottom: 12 }}>
-                  <h3 style={{ margin: "0 0 8px", fontSize: 13 }}>Dietary & Food Habits</h3>
-                  <p className="muted" style={{ fontSize: 12, margin: "0 0 10px" }}>
-                    Configure your dietary filters like in Swiggy or Zomato:
-                  </p>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-                    {[
-                      { id: "all", label: "🍽️ Anything Goes (All)", desc: "Show all delicious dishes" },
-                      { id: "veg_only", label: "🟢 Pure Vegetarian", desc: "Show green dot items only" },
-                      { id: "non_veg", label: "🍗 Non-Veg Lover", desc: "Chicken, Mutton, Fish" },
-                      { id: "vegan", label: "🌱 100% Plant Vegan", desc: "No dairy or animal items" }
-                    ].map((opt) => (
-                      <div
-                        key={opt.id}
-                        onClick={async () => {
-                          setProfileDietaryInput(opt.id);
-                          try {
-                            const updated = await api("/api/user/profile", {
-                              method: "PATCH",
-                              body: JSON.stringify({ dietaryPreference: opt.id })
-                            });
-                            setUser((prev) => ({ ...prev, ...updated }));
-                            setNotice(`Dietary preference set to ${opt.label}`);
-                          } catch (_) {}
-                        }}
-                        style={{
-                          padding: 10,
-                          borderRadius: 8,
-                          border: (user.dietaryPreference || "all") === opt.id ? "2px solid #ea580c" : "1px solid #e2e8f0",
-                          background: (user.dietaryPreference || "all") === opt.id ? "#fff7ed" : "#ffffff",
-                          cursor: "pointer"
-                        }}
-                      >
-                        <strong style={{ fontSize: 12, display: "block" }}>{opt.label}</strong>
-                        <small style={{ color: "#64748b", fontSize: 11 }}>{opt.desc}</small>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="profile-section-card">
-                  <h3 style={{ margin: "0 0 8px", fontSize: 13 }}>App Notifications & Push</h3>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                    <div>
-                      <strong style={{ fontSize: 13 }}>Live Order Status & Chimes</strong>
-                      <p className="muted" style={{ fontSize: 11, margin: "2px 0 0" }}>
-                        Receive instant sounds & web push alerts on status change
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className="pill"
-                      onClick={requestPushSubscription}
-                      style={{ padding: "6px 14px", fontSize: 12, border: "1px solid #cbd5e1" }}
-                    >
-                      🔔 Check / Enable
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
+      <ProfileModal
+        profileOpen={profileOpen}
+        setProfileOpen={setProfileOpen}
+        user={user}
+        setUser={setUser}
+        walletData={walletData}
+        hasActiveTransaction={hasActiveTransaction}
+        profileActiveTab={profileActiveTab}
+        setProfileActiveTab={setProfileActiveTab}
+        profileNameInput={profileNameInput}
+        setProfileNameInput={setProfileNameInput}
+        profilePhoneInput={profilePhoneInput}
+        setProfilePhoneInput={setProfilePhoneInput}
+        profileAvatarInput={profileAvatarInput}
+        setProfileAvatarInput={setProfileAvatarInput}
+        profileBioInput={profileBioInput}
+        setProfileBioInput={setProfileBioInput}
+        profileDietaryInput={profileDietaryInput}
+        setProfileDietaryInput={setProfileDietaryInput}
+        profileDobInput={profileDobInput}
+        setProfileDobInput={setProfileDobInput}
+        profileGenderInput={profileGenderInput}
+        setProfileGenderInput={setProfileGenderInput}
+        updateProfile={updateProfile}
+        selectedAddress={selectedAddress}
+        setSelectedAddress={setSelectedAddress}
+        setNotice={setNotice}
+        editingAddrId={editingAddrId}
+        setEditingAddrId={setEditingAddrId}
+        editAddrLabel={editAddrLabel}
+        setEditAddrLabel={setEditAddrLabel}
+        editAddrText={editAddrText}
+        setEditAddrText={setEditAddrText}
+        saveEditedAddress={saveEditedAddress}
+        deleteProfileAddress={deleteProfileAddress}
+        profileAddrLabel={profileAddrLabel}
+        setProfileAddrLabel={setProfileAddrLabel}
+        profileAddrText={profileAddrText}
+        setProfileAddrText={setProfileAddrText}
+        addProfileAddress={addProfileAddress}
+        api={api}
+        requestPushSubscription={requestPushSubscription}
+      />
       {/* Chat Modal */}
         {chatOrderCode && (
           <div className="modal-backdrop" onMouseDown={() => setChatOrderCode(null)}>

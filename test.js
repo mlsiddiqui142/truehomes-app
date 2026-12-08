@@ -1793,4 +1793,111 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     });
     assert.equal(revokeAdmRes.status, 200);
   });
+
+  it('29. Kitchen Self-Onboarding: approved kitchen owner submits restaurant for admin approval and adds dish', async () => {
+    const testIp = '198.51.100.66';
+    const onboardEmail = `onboard.kitchen.${Date.now()}@example.com`;
+
+    // 1. Register new kitchen owner
+    const regRes = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Self Onboard Chef',
+        email: onboardEmail,
+        phone: '+91 9811122233',
+        password: strongPassword,
+        role: 'kitchen_owner'
+      })
+    });
+    assert.equal(regRes.status, 202);
+    const regData = await regRes.json();
+    const ownerId = regData.user.id || regData.user._id;
+
+    // 2. Admin approves the kitchen owner account
+    const approveOwnerRes = await fetch(`${BASE_URL}/api/admin/kitchen-owners/${ownerId}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(approveOwnerRes.status, 200);
+
+    // 3. Kitchen owner logs in
+    const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: onboardEmail, password: strongPassword })
+    });
+    assert.equal(loginRes.status, 200);
+    const { token: ownerToken } = await loginRes.json();
+
+    // 4. Kitchen owner submits their own kitchen for admin approval
+    const submitRes = await fetch(`${BASE_URL}/api/kitchen/my`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Cloud Spice Kitchen',
+        cuisines: 'Biryani, Kebabs',
+        location: 'Indirapuram, Ghaziabad',
+        deliveryTime: 28,
+        costForTwo: 400,
+        firstDishName: 'Awadhi Paneer Biryani',
+        firstDishPrice: 249
+      })
+    });
+    assert.equal(submitRes.status, 201);
+    const submitData = await submitRes.json();
+    assert.equal(submitData.restaurant.approvalStatus, 'pending');
+    assert.equal(submitData.restaurant.menu.length, 1);
+    const kitchenId = submitData.restaurant._id;
+
+    // 5. Pending kitchen must NOT be visible to public GET /api/restaurants
+    const publicBeforeRes = await fetch(`${BASE_URL}/api/restaurants`, {
+      headers: { 'X-Forwarded-For': testIp }
+    });
+    const publicBefore = await publicBeforeRes.json();
+    assert.equal(publicBefore.some((r) => String(r._id) === String(kitchenId)), false);
+
+    // 6. Admin views pending kitchens & approves it
+    const pendingRes = await fetch(`${BASE_URL}/api/admin/kitchens/pending`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(pendingRes.status, 200);
+    const pendingList = await pendingRes.json();
+    assert.equal(pendingList.some((r) => String(r._id) === String(kitchenId)), true);
+
+    const approveKitchenRes = await fetch(`${BASE_URL}/api/admin/kitchens/${kitchenId}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(approveKitchenRes.status, 200);
+    const approvedKitchen = await approveKitchenRes.json();
+    assert.equal(approvedKitchen.restaurant.approvalStatus, 'approved');
+
+    // 7. Approved kitchen is now visible in public GET /api/restaurants
+    const publicAfterRes = await fetch(`${BASE_URL}/api/restaurants`, {
+      headers: { 'X-Forwarded-For': testIp }
+    });
+    const publicAfter = await publicAfterRes.json();
+    assert.equal(publicAfter.some((r) => String(r._id) === String(kitchenId)), true);
+
+    // 8. Kitchen owner adds a second dish directly to their own kitchen
+    const addDishRes = await fetch(`${BASE_URL}/api/kitchen/my/menu`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Galouti Kebab Platter',
+        price: 299,
+        category: 'Starters',
+        isVeg: true
+      })
+    });
+    assert.equal(addDishRes.status, 201);
+    const addDishData = await addDishRes.json();
+    assert.equal(addDishData.name, 'Galouti Kebab Platter');
+    assert.equal(addDishData.price, 299);
+
+    // Cleanup test restaurant and owner user
+    await Restaurant.deleteOne({ _id: kitchenId });
+    await User.deleteOne({ _id: ownerId });
+  });
 });

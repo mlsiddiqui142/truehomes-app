@@ -24,6 +24,7 @@ const restaurantSchema = new mongoose.Schema({
   image: String,
   fssai: String,
   ownerId: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+  approvalStatus: { type: String, enum: ['approved', 'pending', 'rejected'], default: 'approved' },
   isOpen: { type: Boolean, default: true },
   menu: [menuItemSchema]
 });

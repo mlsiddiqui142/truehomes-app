@@ -1026,7 +1026,7 @@ app.post('/api/auth/logout', optionalAuth, async (req, res) => {
 app.get('/api/restaurants', async (req, res) => {
   try {
     const { search, veg, fast, sort } = req.query;
-    const query = { isOpen: { $ne: false } };
+    const query = { isOpen: { $ne: false }, approvalStatus: { $nin: ['pending', 'rejected'] } };
 
     if (veg === 'true') query.isPureVeg = true;
     if (fast === 'true') query.deliveryTime = { $lte: 30 };
@@ -1680,6 +1680,37 @@ app.patch('/api/admin/kitchen-owners/:id/approve', requireAuth, requireAdmin, as
     return res.json(owner);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve kitchen owner' });
+  }
+});
+
+// GET /api/admin/kitchens/pending — List self-onboarded kitchens awaiting admin approval
+app.get('/api/admin/kitchens/pending', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const pendingKitchens = await Restaurant.find({ approvalStatus: 'pending' })
+      .populate('ownerId', 'name email phone')
+      .sort({ _id: -1 })
+      .lean();
+    return res.json(pendingKitchens);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to load pending kitchens' });
+  }
+});
+
+// PATCH /api/admin/kitchens/:restaurantId/approve — Approve a self-onboarded kitchen
+app.patch('/api/admin/kitchens/:restaurantId/approve', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.restaurantId)) {
+      return res.status(400).json({ error: 'Invalid restaurant ID' });
+    }
+    const restaurant = await Restaurant.findByIdAndUpdate(
+      req.params.restaurantId,
+      { approvalStatus: 'approved', isOpen: true },
+      { new: true }
+    );
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+    return res.json({ message: `Kitchen "${restaurant.name}" approved and live!`, restaurant });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to approve kitchen' });
   }
 });
 
@@ -2475,6 +2506,83 @@ app.get('/api/admin/analytics', requireAuth, requireAdmin, async (req, res) => {
 });
 
 // ─── Kitchen Owner / Vendor Partner Portal Routes ──────────────────────────
+
+// POST /api/kitchen/my — Approved Kitchen Owner self-onboards their own kitchen (pending admin approval)
+app.post('/api/kitchen/my', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    const existing = await Restaurant.findOne({ ownerId: req.user.id });
+    if (existing) {
+      return res.status(409).json({ error: 'You already have a registered kitchen', restaurant: existing });
+    }
+    const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const location = typeof req.body.location === 'string' ? req.body.location.trim().slice(0, 120) : 'Indirapuram, Ghaziabad';
+    const cuisines = Array.isArray(req.body.cuisines)
+      ? req.body.cuisines.map((c) => String(c).trim()).filter(Boolean).slice(0, 8)
+      : String(req.body.cuisines || 'Homestyle').split(',').map((c) => c.trim()).filter(Boolean).slice(0, 8);
+    if (name.length < 2) {
+      return res.status(400).json({ error: 'Kitchen name must be at least 2 characters' });
+    }
+    if (!cuisines.length) {
+      return res.status(400).json({ error: 'At least one cuisine is required' });
+    }
+    const menu = [];
+    if (req.body.firstDishName && Number(req.body.firstDishPrice) > 0) {
+      menu.push({
+        name: String(req.body.firstDishName).trim().slice(0, 80),
+        price: Math.min(5000, Math.max(10, Number(req.body.firstDishPrice))),
+        category: String(req.body.firstDishCategory || 'Mains').trim().slice(0, 40),
+        isVeg: req.body.firstDishIsVeg !== false,
+        isAvailable: true
+      });
+    }
+    const restaurant = await Restaurant.create({
+      name,
+      cuisines,
+      deliveryTime: Math.min(90, Math.max(10, Number(req.body.deliveryTime) || 30)),
+      costForTwo: Math.min(5000, Math.max(50, Number(req.body.costForTwo) || 350)),
+      location,
+      image: sanitizeImageUrl(req.body.image),
+      isPureVeg: Boolean(req.body.isPureVeg),
+      ownerId: req.user.id,
+      approvalStatus: 'pending',
+      isOpen: true,
+      menu
+    });
+    return res.status(201).json({
+      message: 'Kitchen submitted for Admin approval!',
+      restaurant
+    });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || 'Failed to submit kitchen' });
+  }
+});
+
+// POST /api/kitchen/my/menu — Kitchen owner adds a dish to their own kitchen
+app.post('/api/kitchen/my/menu', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    const restaurant = await Restaurant.findOne({ ownerId: req.user.id });
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+
+    const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+    const price = Number(req.body.price);
+    if (name.length < 2 || !Number.isFinite(price) || price < 10 || price > 5000) {
+      return res.status(400).json({ error: 'Valid dish name and price (₹10 - ₹5000) required' });
+    }
+    restaurant.menu.push({
+      name,
+      price,
+      category: String(req.body.category || 'Mains').trim().slice(0, 40),
+      isVeg: req.body.isVeg !== false,
+      isBestseller: Boolean(req.body.isBestseller),
+      description: String(req.body.description || '').trim().slice(0, 160),
+      isAvailable: true
+    });
+    await restaurant.save();
+    return res.status(201).json(restaurant.menu[restaurant.menu.length - 1]);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to add dish to menu' });
+  }
+});
 
 // GET /api/kitchen/my — Get the logged-in kitchen owner's restaurant
 app.get('/api/kitchen/my', requireAuth, requireKitchenOwner, async (req, res) => {

@@ -776,10 +776,15 @@ async function runTests() {
   // ════════════════════════════════════════════════════════════
   console.log('\n═══ Phase 6: UI/UX Component Structure & Accessibility ═══\n');
 
-  await test('6.1  Single React frontend source is present (legacy + modular paths removed)', async () => {
+  await test('6.1  React frontend source and decomposed components are present (legacy paths removed)', async () => {
     const required = [
       'src/react/main.jsx',
       'src/react/styles.css',
+      'src/react/components/AuthModal.jsx',
+      'src/react/components/AdminDashboard.jsx',
+      'src/react/components/KitchenPortal.jsx',
+      'src/react/components/DeliveryDashboard.jsx',
+      'src/react/components/ProfileModal.jsx',
       'index.react.html',
       'vite.config.mjs',
       'public/react/index.react.html'
@@ -789,7 +794,6 @@ async function runTests() {
     }
     const removed = [
       'src/react/App.jsx',
-      'src/react/components',
       'src/react/context',
       'src/react/__tests__',
       'public/index.html',
@@ -823,7 +827,7 @@ async function runTests() {
 
   await test('6.5  Restaurant grid and search controls rendered in shipped frontend', async () => {
     const src = fs.readFileSync(path.join(__dirname, 'src/react/main.jsx'), 'utf8');
-    assert.ok(src.includes('restaurants.map'), 'restaurant grid rendering missing');
+    assert.ok(src.includes('restaurants') && src.includes('.map((restaurant)'), 'restaurant grid rendering missing');
     assert.ok(src.includes('setSearch'), 'search control missing');
   });
 

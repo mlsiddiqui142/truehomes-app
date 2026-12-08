@@ -1,0 +1,155 @@
+import React from "react";
+
+export default function DeliveryDashboard({
+  deliveryOpen,
+  setDeliveryOpen,
+  user,
+  toggleRiderAvailability,
+  partnerOrdersError,
+  locationError,
+  partnerOrders,
+  updateDeliveryStatus,
+  startLocationSharing,
+  stopLocationSharing,
+  sharingOrderId,
+  setChatOrderCode,
+  riderDeliveryOtp,
+  setRiderDeliveryOtp,
+  claimDeliveryOrder,
+  deliveryReviews,
+  LiveDeliveryMap,
+}) {
+  if (!deliveryOpen || user?.role !== "delivery_partner") return null;
+
+  return (
+    <div className="modal-backdrop" onMouseDown={() => setDeliveryOpen(false)}>
+      <section className="admin-modal delivery-modal" onMouseDown={(event) => event.stopPropagation()}>
+        <div className="admin-dashboard-heading">
+          <div>
+            <h2>Delivery partner</h2>
+            <p className="muted">Claim an order to see its customer details.</p>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              className={`duty-status-pill ${user?.isAvailable !== false ? "online" : "offline"}`}
+              onClick={toggleRiderAvailability}
+              title="Click to toggle active duty availability"
+            >
+              <span>{user?.isAvailable !== false ? "🟢 Online" : "🔴 Offline"}</span>
+            </button>
+            <button type="button" className="close" onClick={() => setDeliveryOpen(false)}>×</button>
+          </div>
+        </div>
+        {partnerOrdersError && <p className="admin-stream-error" role="alert">{partnerOrdersError}</p>}
+        {locationError && <p className="admin-stream-error" role="alert">{locationError}</p>}
+        {partnerOrders.length === 0 ? <p className="muted">No open or assigned orders right now.</p> : (
+          <div className="admin-order-list">
+            {partnerOrders.map((order) => {
+              const assignedToMe = String(order.assignedPartnerId || "") === String(user.id);
+              return (
+                <article className="admin-order" key={order._id}>
+                  <div>
+                    <strong>{order.orderCode}</strong>
+                    <span className={`order-status ${String(order.status).toLowerCase()}`}>{order.status}</span>
+                  </div>
+                  <p><b>Restaurant:</b> {order.restaurantName}</p>
+                  <p><b>Items:</b> {(order.items || []).map((item) => `${item.name} ×${item.qty}`).join(", ")}</p>
+                  {assignedToMe ? (
+                    <>
+                      <p><b>Customer:</b> {order.customerName}</p>
+                      <p><b>Phone:</b> {order.customerPhone}</p>
+                      <p><b>Address:</b> {order.deliveryAddress}</p>
+                      {order.status === "PREPARING" && (
+                        <button type="button" className="partner-action" onClick={() => updateDeliveryStatus(order, "OUT_FOR_DELIVERY")}>
+                          Start delivery
+                        </button>
+                      )}
+
+                      {order.status === "OUT_FOR_DELIVERY" && (
+                        <>
+                          <div className="partner-actions">
+                            <button
+                              type="button"
+                              className="partner-action"
+                              onClick={() => startLocationSharing(order)}
+                              disabled={sharingOrderId === String(order._id)}
+                            >
+                              {sharingOrderId === String(order._id) ? "GPS sharing on" : "Start GPS sharing"}
+                            </button>
+                            {sharingOrderId === String(order._id) && (
+                              <button type="button" className="partner-action secondary" onClick={stopLocationSharing}>Stop sharing</button>
+                            )}
+
+                            <button
+                              type="button"
+                              className="partner-action secondary chat-btn"
+                              onClick={() => setChatOrderCode(order.orderCode)}
+                            >
+                              💬 Chat Customer
+                            </button>
+                            <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                              <input
+                                placeholder="4-digit OTP"
+                                maxLength={4}
+                                value={riderDeliveryOtp[order._id] || ""}
+                                onChange={(e) => setRiderDeliveryOtp({ ...riderDeliveryOtp, [order._id]: e.target.value })}
+                                style={{ width: 85, padding: "6px 8px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12, textAlign: "center" }}
+                              />
+                              <button
+                                type="button"
+                                className="partner-action secondary"
+                                onClick={() => updateDeliveryStatus(order, "DELIVERED")}
+                              >
+                                Verify &amp; Deliver
+                              </button>
+                            </div>
+                          </div>
+                          <LiveDeliveryMap order={order} />
+                        </>
+                      )}
+
+                      {order.status === "DELIVERED" && <p className="muted">Delivery complete.</p>}
+                    </>
+                  ) : (
+                    <button type="button" className="partner-action" onClick={() => claimDeliveryOrder(order)}>Claim order</button>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Rider's Received Customer Ratings & Reviews */}
+        <div style={{ marginTop: 20, borderTop: "2px solid #e2e8f0", paddingTop: 14 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 800 }}>
+              ⭐ Customer Delivery Reviews ({deliveryReviews.length})
+            </h3>
+            {deliveryReviews.length > 0 && (
+              <span style={{ fontSize: 13, color: "#15803d", fontWeight: 700 }}>
+                Avg: {(deliveryReviews.reduce((sum, r) => sum + (r.deliveryRating || 5), 0) / deliveryReviews.length).toFixed(1)} ★
+              </span>
+            )}
+          </div>
+          {deliveryReviews.length === 0 ? (
+            <p className="muted" style={{ fontSize: 12 }}>No customer delivery feedback received yet.</p>
+          ) : (
+            <div style={{ display: "grid", gap: 8, maxHeight: 180, overflowY: "auto" }}>
+              {deliveryReviews.map((rev) => (
+                <div key={rev._id} style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 8, padding: 10, fontSize: 12 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between" }}>
+                    <strong>Order #{rev.orderCode}</strong>
+                    <span style={{ color: "#eab308", fontWeight: 800 }}>{"★".repeat(rev.deliveryRating || 5)} ({rev.deliveryRating || 5}/5)</span>
+                  </div>
+                  {rev.comment && <p style={{ margin: "4px 0 0", color: "#334155", fontStyle: "italic" }}>"{rev.comment}"</p>}
+                  <small style={{ color: "#94a3b8" }}>By {rev.reviewerName} · {new Date(rev.createdAt).toLocaleDateString()}</small>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
