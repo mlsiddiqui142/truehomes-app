@@ -987,6 +987,7 @@ async function runTests() {
     if (orderCode) await Chat.deleteMany({ orderCode });
     if (orderCode) await Order.deleteOne({ orderCode });
     if (createdSuiteRestaurantId) await Restaurant.findByIdAndDelete(createdSuiteRestaurantId);
+    await Restaurant.deleteMany({ name: /^RigTest / });
     await Coupon.deleteMany({ code: { $regex: `RIG|DUP` } });
     await mongoose.disconnect();
   });
