@@ -11,6 +11,8 @@ import CustomerOrdersModal from "./components/CustomerOrdersModal";
 import OrderTrackerModal from "./components/OrderTrackerModal";
 import MenuModal from "./components/MenuModal";
 import InvoiceModal from "./components/InvoiceModal";
+import ReviewModal from "./components/ReviewModal";
+import RestaurantReviewsModal from "./components/RestaurantReviewsModal";
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -1553,20 +1555,22 @@ function App() {
     }
   }
 
-  async function cancelCustomerOrder(order) {
-    if (!window.confirm(`Are you sure you want to cancel order ${order.orderCode}?`)) return;
-    try {
-      const res = await api(`/api/orders/${order.orderCode}/cancel`, {
-        method: "POST",
-        body: JSON.stringify({ reason: "Customer cancelled from orders modal" })
-      });
-      setCustomerOrders((current) =>
-        current.map((item) => String(item._id) === String(order._id) ? res.order : item)
-      );
-      setNotice(`Order ${order.orderCode} has been cancelled.`);
-    } catch (err) {
-      setNotice(err.message || "Failed to cancel order");
-    }
+  function cancelCustomerOrder(order) {
+    setConfirmDeleteModal({
+      title: `Cancel Order ${order.orderCode}?`,
+      message: `Are you sure you really want to cancel your order from ${order.restaurantName || "this kitchen"}?`,
+      confirmLabel: "Yes, Cancel Order",
+      onConfirm: async () => {
+        const res = await api(`/api/orders/${order.orderCode}/cancel`, {
+          method: "POST",
+          body: JSON.stringify({ reason: "Customer cancelled from orders modal" })
+        });
+        setCustomerOrders((current) =>
+          current.map((item) => String(item._id) === String(order._id) ? res.order : item)
+        );
+        setNotice(`Order ${order.orderCode} has been cancelled.`);
+      },
+    });
   }
 
   async function updateDeliveryStatus(order, status) {
@@ -2264,102 +2268,25 @@ function App() {
         user={user}
       />
 
-      {reviewModalOrder && (
-        <div className="modal-backdrop" onMouseDown={() => setReviewModalOrder(null)}>
-          <form
-            className="modal review-modal"
-            onSubmit={submitOrderReview}
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" className="close" onClick={() => setReviewModalOrder(null)}>×</button>
-            <h2>Rate your order</h2>
-            <p className="muted">{reviewModalOrder.restaurantName} · Order {reviewModalOrder.orderCode}</p>
-
-            <label>Food Rating (1–5 ★)</label>
-            <div className="star-rating-row">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  type="button"
-                  key={star}
-                  className={`star-btn ${foodRating >= star ? "active" : ""}`}
-                  onClick={() => setFoodRating(star)}
-                >
-                  ★
-                </button>
-              ))}
-            </div>
-
-            <label>Delivery Experience (1–5 ★)</label>
-            <div className="star-rating-row">
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  type="button"
-                  key={star}
-                  className={`star-btn ${deliveryRating >= star ? "active" : ""}`}
-                  onClick={() => setDeliveryRating(star)}
-                >
-                  ★
-                </button>
-              ))}
-            </div>
-
-            <label>Comments (optional)</label>
-            <textarea
-              maxLength="300"
-              placeholder="What did you love? Any feedback on food quality or delivery?"
-              value={reviewComment}
-              onChange={(e) => setReviewComment(e.target.value)}
-            />
-            <span className="review-char-count">{reviewComment.length}/300</span>
-
-            <button className="checkout" type="submit" style={{ marginTop: 12 }}>
-              Submit Review
-            </button>
-          </form>
-        </div>
-      )}
+      <ReviewModal
+        reviewModalOrder={reviewModalOrder}
+        setReviewModalOrder={setReviewModalOrder}
+        submitOrderReview={submitOrderReview}
+        foodRating={foodRating}
+        setFoodRating={setFoodRating}
+        deliveryRating={deliveryRating}
+        setDeliveryRating={setDeliveryRating}
+        reviewComment={reviewComment}
+        setReviewComment={setReviewComment}
+      />
 
       {/* Restaurant Reviews Viewer Modal */}
-      {viewingRestaurantReviews && (
-        <div className="modal-backdrop" onMouseDown={() => setViewingRestaurantReviews(null)}>
-          <section
-            className="modal reviews-list-modal"
-            onMouseDown={(event) => event.stopPropagation()}
-          >
-            <button type="button" className="close" onClick={() => setViewingRestaurantReviews(null)}>×</button>
-            <h2>{viewingRestaurantReviews.name} Reviews</h2>
-            <p className="muted">
-              {viewingRestaurantReviews.rating} ★ · {viewingRestaurantReviews.reviewCount || 0} customer reviews
-            </p>
-
-            {reviewsLoading ? (
-              <p className="muted" style={{ padding: "20px 0" }}>Loading customer reviews…</p>
-            ) : restaurantReviewsList.length === 0 ? (
-              <p className="muted" style={{ padding: "20px 0" }}>No customer reviews yet. Be the first to order and review!</p>
-            ) : (
-              <div className="reviews-container">
-                {restaurantReviewsList.map((rev, idx) => (
-                  <div className="review-item" key={rev._id || idx}>
-                    <div className="review-item-header">
-                      <span>{rev.reviewerName || "Verified Customer"}</span>
-                      <span className="review-stars">
-                        {"★".repeat(rev.foodRating || 5)}{"☆".repeat(Math.max(0, 5 - (rev.foodRating || 5)))}
-                      </span>
-                    </div>
-                    {rev.comment && <p className="review-text">"{rev.comment}"</p>}
-                    <span className="review-date">
-                      {rev.createdAt ? new Date(rev.createdAt).toLocaleDateString() : ""}
-                      {rev.deliveryRating ? ` · Delivery: ${rev.deliveryRating}★` : ""}
-                    </span>
-                  </div>
-                ))}
-              </div>
-            )}
-
-        
-          </section>
-        </div>
-      )}
+      <RestaurantReviewsModal
+        viewingRestaurantReviews={viewingRestaurantReviews}
+        setViewingRestaurantReviews={setViewingRestaurantReviews}
+        reviewsLoading={reviewsLoading}
+        restaurantReviewsList={restaurantReviewsList}
+      />
 
       {/* Swiggy/Zomato/Zepto-style Profile & Address Manager Modal */}
       <ProfileModal
