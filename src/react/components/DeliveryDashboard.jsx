@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 export default function DeliveryDashboard({
   deliveryOpen,
@@ -19,7 +19,16 @@ export default function DeliveryDashboard({
   deliveryReviews,
   LiveDeliveryMap,
 }) {
+  const [riderFilter, setRiderFilter] = useState("ALL");
   if (!deliveryOpen || user?.role !== "delivery_partner") return null;
+
+  const filteredPartnerOrders = partnerOrders.filter((order) => {
+    const assignedToMe = String(order.assignedPartnerId || "") === String(user.id);
+    if (riderFilter === "OPEN") return !order.assignedPartnerId && order.status === "PREPARING";
+    if (riderFilter === "MINE") return assignedToMe && order.status !== "DELIVERED" && order.status !== "CANCELLED";
+    if (riderFilter === "DELIVERED") return assignedToMe && order.status === "DELIVERED";
+    return true;
+  });
 
   return (
     <div className="modal-backdrop" onMouseDown={() => setDeliveryOpen(false)}>
@@ -63,9 +72,27 @@ export default function DeliveryDashboard({
             </strong>
           </div>
         </div>
-        {partnerOrders.length === 0 ? <p className="muted">No open or assigned orders right now.</p> : (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+          {[
+            ["ALL", "All"],
+            ["OPEN", "Available to Claim"],
+            ["MINE", "My Active"],
+            ["DELIVERED", "Completed"],
+          ].map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              className={`cuisine-pill ${riderFilter === key ? "active" : ""}`}
+              style={{ padding: "5px 10px", fontSize: 12 }}
+              onClick={() => setRiderFilter(key)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {filteredPartnerOrders.length === 0 ? <p className="muted">No orders match this filter.</p> : (
           <div className="admin-order-list">
-            {partnerOrders.map((order) => {
+            {filteredPartnerOrders.map((order) => {
               const assignedToMe = String(order.assignedPartnerId || "") === String(user.id);
               return (
                 <article className="admin-order" key={order._id}>
@@ -78,7 +105,12 @@ export default function DeliveryDashboard({
                   {assignedToMe ? (
                     <>
                       <p><b>Customer:</b> {order.customerName}</p>
-                      <p><b>Phone:</b> {order.customerPhone}</p>
+                      <p>
+                        <b>Phone:</b>{" "}
+                        <a href={`tel:${order.customerPhone}`} style={{ color: "#0f172a", fontWeight: 700, textDecoration: "underline" }}>
+                          📞 {order.customerPhone}
+                        </a>
+                      </p>
                       <p>
                         <b>Address:</b> {order.deliveryAddress}{" "}
                         <a

@@ -1771,12 +1771,40 @@ function App() {
         <div className="brand" onClick={() => window.scrollTo({ top: 0, behavior: "smooth" })} style={{ cursor: "pointer" }}>
           True<span>Homes</span>
         </div>
-        <input
-          className="search"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Search biryani, thali, pizza..."
-        />
+        <div className="search-wrap" style={{ position: "relative", display: "flex", alignItems: "center", width: "100%" }}>
+          <input
+            className="search"
+            style={{ width: "100%", paddingRight: search ? 34 : undefined }}
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search biryani, thali, pizza..."
+          />
+          {search && (
+            <button
+              type="button"
+              aria-label="Clear search"
+              onClick={() => setSearch("")}
+              style={{
+                position: "absolute",
+                right: 10,
+                background: "#e2e8f0",
+                color: "#334155",
+                border: 0,
+                borderRadius: "50%",
+                width: 22,
+                height: 22,
+                fontSize: 14,
+                lineHeight: 1,
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                justifyContent: "center",
+              }}
+            >
+              ×
+            </button>
+          )}
+        </div>
         <div className="actions">
           <button
             type="button"

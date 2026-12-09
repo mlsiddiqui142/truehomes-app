@@ -43,6 +43,7 @@ export default function KitchenPortal({
   const [settingsTime, setSettingsTime] = useState("");
   const [settingsCost, setSettingsCost] = useState("");
   const [settingsOffer, setSettingsOffer] = useState("");
+  const [kitchenOrderFilter, setKitchenOrderFilter] = useState("ALL");
 
   async function saveKitchenSettings(e) {
     e.preventDefault();
@@ -268,11 +269,37 @@ export default function KitchenPortal({
             {/* TAB 1: Live Kitchen Orders */}
             {kitchenTab === "orders" && (
               <div>
-                {kitchenOrders.length === 0 ? (
-                  <p className="muted" style={{ padding: "20px 0", textAlign: "center" }}>No active or past orders for your kitchen yet.</p>
-                ) : (
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+                  {[
+                    ["ALL", "All"],
+                    ["PENDING", "Needs Approval"],
+                    ["ACTIVE", "In Progress"],
+                    ["DELIVERED", "Delivered"],
+                  ].map(([key, label]) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={`cuisine-pill ${kitchenOrderFilter === key ? "active" : ""}`}
+                      style={{ padding: "5px 10px", fontSize: 12 }}
+                      onClick={() => setKitchenOrderFilter(key)}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {(() => {
+                  const filteredKitchenOrders = kitchenOrders.filter((ord) => {
+                    if (kitchenOrderFilter === "PENDING") return ord.status === "CONFIRMED" || ord.status === "PLACED";
+                    if (kitchenOrderFilter === "ACTIVE") return ["PREPARING", "OUT_FOR_DELIVERY"].includes(ord.status);
+                    if (kitchenOrderFilter === "DELIVERED") return ord.status === "DELIVERED";
+                    return true;
+                  });
+                  if (filteredKitchenOrders.length === 0) {
+                    return <p className="muted" style={{ padding: "20px 0", textAlign: "center" }}>No orders match this filter.</p>;
+                  }
+                  return (
                   <div className="admin-order-list" style={{ maxHeight: 420, overflowY: "auto" }}>
-                    {kitchenOrders.map((ord) => (
+                    {filteredKitchenOrders.map((ord) => (
                       <article className="admin-order" key={ord._id}>
                         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                           <strong>Order #{ord.orderCode}</strong>
@@ -329,7 +356,8 @@ export default function KitchenPortal({
                       </article>
                     ))}
                   </div>
-                )}
+                  );
+                })()}
               </div>
             )}
 

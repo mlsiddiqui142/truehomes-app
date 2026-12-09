@@ -456,9 +456,11 @@ main { max-width: 1180px; margin: 0 auto; padding: 24px; }
     font-size: 13px !important;
     border-radius: 999px !important;
   }
-  .search {
+  .search-wrap {
     grid-column: 1 / -1 !important;
     grid-row: 2 !important;
+  }
+  .search {
     min-width: 0 !important;
     width: 100% !important;
     padding: 10px 14px !important;
