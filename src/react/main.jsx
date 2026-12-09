@@ -183,6 +183,7 @@ function App() {
   const [notice, setNotice] = useState("");
   const [sortBy, setSortBy] = useState("recommended");
   const [cookingInstructions, setCookingInstructions] = useState("");
+  const [menuBestsellerOnly, setMenuBestsellerOnly] = useState(false);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [reviewModalOrder, setReviewModalOrder] = useState(null);
@@ -1138,6 +1139,18 @@ function App() {
     setRiderTip(0);
   }
 
+  function requestClearCart() {
+    setConfirmDeleteModal({
+      title: "Clear Your Cart?",
+      message: "Are you sure you really want to remove all items from your cart?",
+      confirmLabel: "Yes, Clear Cart",
+      onConfirm: async () => {
+        clearCart();
+        setNotice("Cart cleared");
+      },
+    });
+  }
+
   async function approveKitchenOwner(ownerId) {
     try {
       const res = await api(`/api/admin/kitchen-owners/${ownerId}/approve`, { method: "PATCH" });
@@ -2014,7 +2027,7 @@ function App() {
             {cart.length > 0 && (
               <button
                 type="button"
-                onClick={clearCart}
+                onClick={requestClearCart}
                 style={{ background: "none", border: "none", color: "#ef4444", fontSize: 11, fontWeight: 700, cursor: "pointer" }}
               >
                 Clear Cart
@@ -2598,12 +2611,20 @@ function App() {
               >
                 🌱 Veg Only
               </button>
+              <button
+                type="button"
+                className={`veg-filter-pill ${menuBestsellerOnly ? "active" : ""}`}
+                onClick={() => setMenuBestsellerOnly((b) => !b)}
+              >
+                ★ Bestsellers
+              </button>
             </div>
 
             <div className="menu-categories-scroll">
               {(() => {
                 const filteredDishes = (activeMenuRestaurant.menu || []).filter((d) => {
                   if (menuVegOnly && !d.isVeg) return false;
+                  if (menuBestsellerOnly && !d.isBestseller) return false;
                   if (menuSearch && !d.name.toLowerCase().includes(menuSearch.toLowerCase())) return false;
                   return true;
                 });

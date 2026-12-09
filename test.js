@@ -2013,4 +2013,89 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     // Cleanup owner user
     await User.deleteOne({ _id: ownerId });
   });
+
+  it('31. Kitchen Settings Editor & Customer Order Cooking Instructions persistence', async () => {
+    const testIp = '198.51.100.88';
+    const email = `settings.kitchen.${Date.now()}@example.com`;
+
+    const regRes = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Settings Test Chef',
+        email,
+        phone: '+91 9833344455',
+        password: strongPassword,
+        role: 'kitchen_owner'
+      })
+    });
+    assert.equal(regRes.status, 202);
+    const { user: regUser } = await regRes.json();
+    const ownerId = regUser.id || regUser._id;
+
+    await fetch(`${BASE_URL}/api/admin/kitchen-owners/${ownerId}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+
+    const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email, password: strongPassword })
+    });
+    const { token: ownerToken } = await loginRes.json();
+
+    const submitRes = await fetch(`${BASE_URL}/api/kitchen/my`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Settings Bistro',
+        cuisines: 'North Indian',
+        location: 'Noida Sector 18',
+        firstDishName: 'Paneer Tikka Roll',
+        firstDishPrice: 180
+      })
+    });
+    assert.equal(submitRes.status, 201);
+    const { restaurant } = await submitRes.json();
+
+    // Update kitchen settings via PATCH /api/kitchen/my/settings
+    const patchSettingsRes = await fetch(`${BASE_URL}/api/kitchen/my/settings`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        deliveryTime: 22,
+        costForTwo: 450,
+        location: 'Sector 62, Noida',
+        offerText: '20% OFF TODAY'
+      })
+    });
+    assert.equal(patchSettingsRes.status, 200);
+    const settingsData = await patchSettingsRes.json();
+    assert.equal(settingsData.restaurant.deliveryTime, 22);
+    assert.equal(settingsData.restaurant.costForTwo, 450);
+    assert.equal(settingsData.restaurant.offerText, '20% OFF TODAY');
+
+    // Place order with cookingInstructions
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: restaurant._id,
+        items: [{ menuItemId: restaurant.menu[0]._id, qty: 1 }],
+        customerName: 'Customer Test',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Flat 202, Noida',
+        paymentMethod: 'COD',
+        cookingInstructions: 'Less spicy, ring bell twice'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const orderData = await orderRes.json();
+    assert.equal(orderData.cookingInstructions, 'Less spicy, ring bell twice');
+
+    await Order.deleteOne({ _id: orderData._id });
+    await Restaurant.deleteOne({ _id: restaurant._id });
+    await User.deleteOne({ _id: ownerId });
+  });
 });

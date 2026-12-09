@@ -2683,6 +2683,36 @@ app.delete('/api/kitchen/my/menu/:dishId', requireAuth, requireKitchenOwner, asy
   }
 });
 
+// PATCH /api/kitchen/my/settings — Kitchen owner updates delivery time, costForTwo, location, offerText
+app.patch('/api/kitchen/my/settings', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    const restaurant = await Restaurant.findOne({ ownerId: req.user.id });
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+
+    if (req.body.deliveryTime !== undefined) {
+      const dt = Number(req.body.deliveryTime);
+      if (Number.isFinite(dt)) restaurant.deliveryTime = Math.min(90, Math.max(10, dt));
+    }
+    if (req.body.costForTwo !== undefined) {
+      const cft = Number(req.body.costForTwo);
+      if (Number.isFinite(cft)) restaurant.costForTwo = Math.min(5000, Math.max(50, cft));
+    }
+    if (typeof req.body.location === 'string' && req.body.location.trim()) {
+      restaurant.location = req.body.location.trim().slice(0, 80);
+    }
+    if (typeof req.body.offerText === 'string') {
+      restaurant.offerText = req.body.offerText.trim().slice(0, 40);
+    }
+    if (typeof req.body.image === 'string' && req.body.image.trim()) {
+      restaurant.image = sanitizeImageUrl(req.body.image);
+    }
+    await restaurant.save();
+    return res.json({ message: 'Kitchen settings updated!', restaurant });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update kitchen settings' });
+  }
+});
+
 // GET /api/kitchen/my — Get the logged-in kitchen owner's restaurant
 app.get('/api/kitchen/my', requireAuth, requireKitchenOwner, async (req, res) => {
   try {

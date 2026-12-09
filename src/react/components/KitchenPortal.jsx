@@ -39,6 +39,30 @@ export default function KitchenPortal({
   const [editDishPrice, setEditDishPrice] = useState(0);
   const [editDishCategory, setEditDishCategory] = useState("Mains");
 
+  const [settingsLocation, setSettingsLocation] = useState("");
+  const [settingsTime, setSettingsTime] = useState("");
+  const [settingsCost, setSettingsCost] = useState("");
+  const [settingsOffer, setSettingsOffer] = useState("");
+
+  async function saveKitchenSettings(e) {
+    e.preventDefault();
+    try {
+      const res = await api("/api/kitchen/my/settings", {
+        method: "PATCH",
+        body: JSON.stringify({
+          location: settingsLocation || myKitchen?.location,
+          deliveryTime: settingsTime ? Number(settingsTime) : myKitchen?.deliveryTime,
+          costForTwo: settingsCost ? Number(settingsCost) : myKitchen?.costForTwo,
+          offerText: settingsOffer !== "" ? settingsOffer : myKitchen?.offerText,
+        }),
+      });
+      setMyKitchen(res.restaurant);
+      setNotice(res.message || "Kitchen settings updated!");
+    } catch (err) {
+      setNotice(err.message || "Failed to update settings");
+    }
+  }
+
   async function saveDishEdit(dishId) {
     try {
       const res = await api(`/api/kitchen/my/menu/${dishId}`, {
@@ -225,6 +249,19 @@ export default function KitchenPortal({
                 }}
               >
                 Customer Reviews ({kitchenReviews.length})
+              </button>
+              <button
+                type="button"
+                className={`admin-nav-tab ${kitchenTab === "settings" ? "active" : ""}`}
+                onClick={() => {
+                  setSettingsLocation(myKitchen?.location || "");
+                  setSettingsTime(String(myKitchen?.deliveryTime || 30));
+                  setSettingsCost(String(myKitchen?.costForTwo || 350));
+                  setSettingsOffer(myKitchen?.offerText || "");
+                  setKitchenTab("settings");
+                }}
+              >
+                ⚙️ Settings
               </button>
             </div>
 
@@ -433,6 +470,33 @@ export default function KitchenPortal({
                   </div>
                 )}
               </div>
+            )}
+            {/* TAB 4: Kitchen Settings */}
+            {kitchenTab === "settings" && (
+              <form className="admin-form-card" onSubmit={saveKitchenSettings}>
+                <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>⚙️ Update Kitchen Details</h3>
+                <div className="admin-form-grid">
+                  <div>
+                    <label>Location</label>
+                    <input value={settingsLocation} onChange={(e) => setSettingsLocation(e.target.value)} placeholder="e.g. Indirapuram, Ghaziabad" />
+                  </div>
+                  <div>
+                    <label>Avg Delivery Time (mins)</label>
+                    <input type="number" min="10" max="90" value={settingsTime} onChange={(e) => setSettingsTime(e.target.value)} />
+                  </div>
+                  <div>
+                    <label>Cost for Two (₹)</label>
+                    <input type="number" min="50" max="5000" value={settingsCost} onChange={(e) => setSettingsCost(e.target.value)} />
+                  </div>
+                  <div>
+                    <label>Promo Offer Banner Text</label>
+                    <input value={settingsOffer} onChange={(e) => setSettingsOffer(e.target.value)} placeholder="e.g. FLAT ₹100 OFF" maxLength={40} />
+                  </div>
+                </div>
+                <button type="submit" className="partner-action" style={{ marginTop: 10 }}>
+                  Save Kitchen Settings
+                </button>
+              </form>
             )}
           </>
         )}
