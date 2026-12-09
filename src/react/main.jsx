@@ -1158,6 +1158,45 @@ function App() {
     }
   }
 
+  function rejectSubmittedKitchen(restaurantId, kitchenName) {
+    setConfirmDeleteModal({
+      title: "Reject Kitchen Application?",
+      message: `Are you sure you really want to reject "${kitchenName || "this kitchen"}"? It will not appear on TrueHomes.`,
+      confirmLabel: "Yes, Reject",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/kitchens/${restaurantId}/reject`, { method: "PATCH" });
+        setNotice(res.message || "Kitchen application rejected.");
+        api("/api/admin/kitchens/pending").then(setPendingKitchens).catch(() => {});
+      },
+    });
+  }
+
+  function deleteCoupon(couponId, code) {
+    setConfirmDeleteModal({
+      title: "Delete Promo Coupon?",
+      message: `Are you sure you really want to delete coupon "${code}"? Customers will no longer be able to redeem it.`,
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/coupons/${couponId}`, { method: "DELETE" });
+        setNotice(res.message || "Coupon deleted");
+        api("/api/coupons/active").then(setAdminCouponsList).catch(() => {});
+      },
+    });
+  }
+
+  function deleteKitchenDish(dishId, dishName) {
+    setConfirmDeleteModal({
+      title: "Delete Menu Dish?",
+      message: `Are you sure you really want to delete "${dishName || "this dish"}" from your menu?`,
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/kitchen/my/menu/${dishId}`, { method: "DELETE" });
+        setMyKitchen((prev) => (prev ? { ...prev, menu: res.menu } : prev));
+        setNotice(res.message || "Dish deleted");
+      },
+    });
+  }
+
   async function approveKitchenOrder(orderId) {
     try {
       const res = await api(`/api/kitchen/my/orders/${orderId}/approve`, { method: "PATCH" });
@@ -2231,6 +2270,8 @@ function App() {
         approvePartner={approvePartner}
         approveKitchenOwner={approveKitchenOwner}
         approveSubmittedKitchen={approveSubmittedKitchen}
+        rejectSubmittedKitchen={rejectSubmittedKitchen}
+        deleteCoupon={deleteCoupon}
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
@@ -2582,6 +2623,7 @@ function App() {
         setChatOrderCode={setChatOrderCode}
         LiveDeliveryMap={LiveDeliveryMap}
         toggleDishStock={toggleDishStock}
+        deleteKitchenDish={deleteKitchenDish}
         kitchenReviews={kitchenReviews}
         setKitchenReviews={setKitchenReviews}
         api={api}

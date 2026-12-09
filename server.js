@@ -1716,6 +1716,24 @@ app.patch('/api/admin/kitchens/:restaurantId/approve', requireAuth, requireAdmin
   }
 });
 
+// PATCH /api/admin/kitchens/:restaurantId/reject — Reject a self-onboarded pending kitchen
+app.patch('/api/admin/kitchens/:restaurantId/reject', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.restaurantId)) {
+      return res.status(400).json({ error: 'Invalid restaurant ID' });
+    }
+    const restaurant = await Restaurant.findByIdAndUpdate(
+      req.params.restaurantId,
+      { approvalStatus: 'rejected', isOpen: false },
+      { new: true }
+    );
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+    return res.json({ message: `Kitchen "${restaurant.name}" rejected.`, restaurant });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to reject kitchen' });
+  }
+});
+
 // GET /api/admin/users — View all registered customers, delivery partners, and kitchen owners with full profile info
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   try {
@@ -2453,6 +2471,20 @@ app.post('/api/admin/coupons', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
+// DELETE /api/admin/coupons/:couponId — Admin deletes a coupon
+app.delete('/api/admin/coupons/:couponId', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.couponId)) {
+      return res.status(400).json({ error: 'Invalid coupon ID' });
+    }
+    const deleted = await Coupon.findByIdAndDelete(req.params.couponId);
+    if (!deleted) return res.status(404).json({ error: 'Coupon not found' });
+    return res.json({ message: `Coupon ${deleted.code} deleted`, couponId: deleted._id });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete coupon' });
+  }
+});
+
 // GET /api/restaurants/:id/reviews  — public, last 10 reviews
 app.get('/api/restaurants/:id/reviews', async (req, res) => {
   try {
@@ -2583,6 +2615,21 @@ app.post('/api/kitchen/my/menu', requireAuth, requireKitchenOwner, async (req, r
     return res.status(201).json(restaurant.menu[restaurant.menu.length - 1]);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to add dish to menu' });
+  }
+});
+
+// DELETE /api/kitchen/my/menu/:dishId — Kitchen owner removes a dish from their own kitchen
+app.delete('/api/kitchen/my/menu/:dishId', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    const restaurant = await Restaurant.findOne({ ownerId: req.user.id });
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+    const dishIndex = restaurant.menu.findIndex((d) => String(d._id) === String(req.params.dishId));
+    if (dishIndex === -1) return res.status(404).json({ error: 'Dish not found' });
+    const [removed] = restaurant.menu.splice(dishIndex, 1);
+    await restaurant.save();
+    return res.json({ message: `Dish "${removed.name}" deleted`, menu: restaurant.menu });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete dish' });
   }
 });
 

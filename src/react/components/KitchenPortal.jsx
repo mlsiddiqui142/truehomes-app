@@ -14,6 +14,7 @@ export default function KitchenPortal({
   setChatOrderCode,
   LiveDeliveryMap,
   toggleDishStock,
+  deleteKitchenDish,
   kitchenReviews,
   setKitchenReviews,
   api,
@@ -286,14 +287,24 @@ export default function KitchenPortal({
                           {dish.isAvailable !== false ? "● In Stock" : "○ Out of Stock"}
                         </div>
                       </div>
-                      <button
-                        type="button"
-                        className={`partner-action ${dish.isAvailable !== false ? "" : "secondary"}`}
-                        onClick={() => toggleDishStock(dish._id)}
-                        style={{ padding: "6px 12px", fontSize: 12 }}
-                      >
-                        {dish.isAvailable !== false ? "Mark Out of Stock" : "Mark In Stock"}
-                      </button>
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          className={`partner-action ${dish.isAvailable !== false ? "" : "secondary"}`}
+                          onClick={() => toggleDishStock(dish._id)}
+                          style={{ padding: "6px 12px", fontSize: 12 }}
+                        >
+                          {dish.isAvailable !== false ? "Mark Out of Stock" : "Mark In Stock"}
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost-btn"
+                          onClick={() => deleteKitchenDish(dish._id, dish.name)}
+                          style={{ padding: "6px 10px", fontSize: 12, color: "#dc2626", borderColor: "#fecaca" }}
+                        >
+                          Delete
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

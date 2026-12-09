@@ -1900,4 +1900,100 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     await Restaurant.deleteOne({ _id: kitchenId });
     await User.deleteOne({ _id: ownerId });
   });
+
+  it('30. Rejection/Deletion flows (kitchen reject, dish delete, coupon delete) & successful login rate-limit exemption', async () => {
+    const testIp = '198.51.100.77';
+
+    // 1. Multiple successful logins must NOT hit brute-force 429 rate limit
+    for (let i = 0; i < 12; i++) {
+      const okLogin = await fetch(`${BASE_URL}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+        body: JSON.stringify({ email: customerEmail, password: strongPassword })
+      });
+      assert.equal(okLogin.status, 200);
+    }
+
+    // 2. Register & approve a kitchen owner, submit a kitchen, test dish deletion & kitchen rejection
+    const rejectEmail = `reject.kitchen.${Date.now()}@example.com`;
+    const regRes = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Reject Test Chef',
+        email: rejectEmail,
+        phone: '+91 9822233344',
+        password: strongPassword,
+        role: 'kitchen_owner'
+      })
+    });
+    assert.equal(regRes.status, 202);
+    const regData = await regRes.json();
+    const ownerId = regData.user.id || regData.user._id;
+
+    await fetch(`${BASE_URL}/api/admin/kitchen-owners/${ownerId}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+
+    const loginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: rejectEmail, password: strongPassword })
+    });
+    const { token: ownerToken } = await loginRes.json();
+
+    const submitRes = await fetch(`${BASE_URL}/api/kitchen/my`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Temp Reject Kitchen',
+        cuisines: 'Snacks',
+        location: 'Noida',
+        firstDishName: 'Temp Samosa',
+        firstDishPrice: 49
+      })
+    });
+    assert.equal(submitRes.status, 201);
+    const { restaurant } = await submitRes.json();
+    const dishId = restaurant.menu[0]._id;
+
+    // 3. Kitchen owner deletes dish from their own menu
+    const delDishRes = await fetch(`${BASE_URL}/api/kitchen/my/menu/${dishId}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(delDishRes.status, 200);
+    const delDishData = await delDishRes.json();
+    assert.equal(delDishData.menu.length, 0);
+
+    // 4. Admin rejects pending kitchen
+    const rejectKitchenRes = await fetch(`${BASE_URL}/api/admin/kitchens/${restaurant._id}/reject`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rejectKitchenRes.status, 200);
+    const rejectedData = await rejectKitchenRes.json();
+    assert.equal(rejectedData.restaurant.approvalStatus, 'rejected');
+
+    // 5. Admin creates & deletes a coupon
+    const tempCode = `DEL${Date.now().toString().slice(-5)}`;
+    const createCpnRes = await fetch(`${BASE_URL}/api/admin/coupons`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ code: tempCode, discountPercent: 15, maxDiscount: 100 })
+    });
+    assert.equal(createCpnRes.status, 201);
+    const cpn = await createCpnRes.json();
+
+    const delCpnRes = await fetch(`${BASE_URL}/api/admin/coupons/${cpn._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(delCpnRes.status, 200);
+
+    // Cleanup
+    await Restaurant.deleteOne({ _id: restaurant._id });
+    await User.deleteOne({ _id: ownerId });
+  });
 });

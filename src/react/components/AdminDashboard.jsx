@@ -83,6 +83,8 @@ export default function AdminDashboard({
   approvePartner,
   approveKitchenOwner,
   approveSubmittedKitchen,
+  rejectSubmittedKitchen,
+  deleteCoupon,
   sendOrderToPartnerQueue,
   LiveDeliveryMap,
   api,
@@ -524,6 +526,7 @@ export default function AdminDashboard({
                       <th>Benefit</th>
                       <th>Min Order</th>
                       <th>Description</th>
+                      <th>Action</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -537,6 +540,18 @@ export default function AdminDashboard({
                         </td>
                         <td>₹{c.minOrderValue || 0}</td>
                         <td className="muted">{c.description || "—"}</td>
+                        <td>
+                          {c._id && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              style={{ color: "#dc2626", borderColor: "#fecaca", padding: "4px 10px", fontSize: 12 }}
+                              onClick={() => deleteCoupon(c._id, c.code)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -678,7 +693,17 @@ export default function AdminDashboard({
                       <strong>{k.name}</strong>
                       <span>{(k.cuisines || []).join(", ")} · {k.location} {k.ownerId?.name ? `· Owner: ${k.ownerId.name}` : ""}</span>
                     </div>
-                    <button type="button" onClick={() => approveSubmittedKitchen(k._id)}>Approve &amp; Publish</button>
+                    <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                      <button type="button" onClick={() => approveSubmittedKitchen(k._id)}>Approve &amp; Publish</button>
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        style={{ color: "#dc2626", borderColor: "#fecaca" }}
+                        onClick={() => rejectSubmittedKitchen(k._id, k.name)}
+                      >
+                        Reject
+                      </button>
+                    </div>
                   </article>
                 ))}
               </div>
