@@ -29,6 +29,8 @@ const restaurantSchema = new mongoose.Schema({
   menu: [menuItemSchema]
 });
 
+restaurantSchema.index({ ownerId: 1 });
+restaurantSchema.index({ approvalStatus: 1, isOpen: 1 });
 restaurantSchema.index({ name: 1 });
 restaurantSchema.index({ cuisines: 1 });
 restaurantSchema.index({ isPureVeg: 1, deliveryTime: 1, rating: -1 });

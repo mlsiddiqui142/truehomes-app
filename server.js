@@ -267,7 +267,17 @@ app.get('/', (req, res) => {
   res.sendFile(REACT_INDEX);
 });
 
-app.use(express.static(path.join(__dirname, 'public')));
+app.use('/react/assets', express.static(path.join(__dirname, 'public', 'react', 'assets'), {
+  maxAge: '30d',
+  immutable: true
+}));
+app.use(express.static(path.join(__dirname, 'public'), {
+  setHeaders(res, filePath) {
+    if (filePath.endsWith('.html') || filePath.endsWith('service-worker.js')) {
+      res.setHeader('Cache-Control', 'no-cache');
+    }
+  }
+}));
 
 const DUMMY_HASH = '$2a$12$abcdefghijklmnopqrstuuABCDEFGHIJKLMNOPQRSTUVWXYZ01234';
 
@@ -1042,7 +1052,7 @@ app.get('/api/restaurants', async (req, res) => {
     }
 
     const sortMap = { rating: { rating: -1 }, time: { deliveryTime: 1 }, costLow: { costForTwo: 1 } };
-    const restaurants = await Restaurant.find(query).sort(sortMap[sort] || {});
+    const restaurants = await Restaurant.find(query).sort(sortMap[sort] || {}).lean();
     return res.json(restaurants);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to fetch restaurants' });
@@ -1055,7 +1065,7 @@ app.get('/api/restaurants/:id', async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid restaurant ID' });
     }
-    const restaurant = await Restaurant.findById(req.params.id);
+    const restaurant = await Restaurant.findById(req.params.id).lean();
     if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
     return res.json(restaurant);
   } catch (err) {
@@ -1334,7 +1344,7 @@ app.post('/api/payments/razorpay/verify', orderLimiter, optionalAuth, async (req
 
 app.get('/api/orders/my', requireAuth, async (req, res) => {
   try {
-    const orders = await Order.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(20);
+    const orders = await Order.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(20).lean();
     return res.json(orders);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load order history' });
@@ -1499,7 +1509,7 @@ app.post('/api/orders/:orderCode/cancel', requireAuth, async (req, res) => {
 
 app.get('/api/admin/orders', requireAuth, requireAdmin, async (req, res) => {
   try {
-    const orders = await Order.find().sort({ createdAt: -1 }).limit(50);
+    const orders = await Order.find().sort({ createdAt: -1 }).limit(50).lean();
     return res.json(orders);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to load admin orders' });
@@ -1951,9 +1961,9 @@ app.get('/api/delivery/orders', requireAuth, requireDeliveryPartner, async (req,
         { status: 'PREPARING', assignedPartnerId: null },
         { assignedPartnerId: req.user.id }
       ]
-    }).sort({ createdAt: -1 }).limit(40);
+    }).sort({ createdAt: -1 }).limit(40).lean();
     const visibleOrders = orders.map((order) => {
-      const value = order.toObject();
+      const value = { ...order };
       if (req.user.role !== 'admin' &&
           String(value.assignedPartnerId || '') !== String(req.user.id)) {
         delete value.customerName;
@@ -2445,7 +2455,7 @@ app.get('/api/coupons/active', async (req, res) => {
     const coupons = await Coupon.find({
       isActive: true,
       $or: [{ expiresAt: null }, { expiresAt: { $gt: new Date() } }]
-    }).select('code description discountPercent maxDiscount minOrderValue isFreeDelivery');
+    }).select('code description discountPercent maxDiscount minOrderValue isFreeDelivery').lean();
 
     const defaultPromos = [
       { code: 'TRUE50', description: '50% OFF up to ₹100 on orders above ₹199', minOrderValue: 199, discountPercent: 50 },
@@ -2864,16 +2874,16 @@ app.get('/api/kitchen/my/orders', requireAuth, requireKitchenOwner, async (req, 
   try {
     let restaurant;
     if (req.user.role === 'admin' && req.query.restaurantId) {
-      restaurant = await Restaurant.findById(req.query.restaurantId);
+      restaurant = await Restaurant.findById(req.query.restaurantId).select('_id').lean();
     } else {
-      restaurant = await Restaurant.findOne({ ownerId: req.user.id });
+      restaurant = await Restaurant.findOne({ ownerId: req.user.id }).select('_id').lean();
     }
     if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
 
     const orders = await Order.find({
       restaurantId: restaurant._id,
       status: { $ne: 'CANCELLED' }
-    }).sort({ createdAt: -1 }).limit(30);
+    }).sort({ createdAt: -1 }).limit(30).lean();
 
     return res.json(orders);
   } catch (err) {

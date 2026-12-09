@@ -1,18 +1,18 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
-import AuthModal from "./components/AuthModal";
-import AdminDashboard from "./components/AdminDashboard";
-import DeliveryDashboard from "./components/DeliveryDashboard";
-import KitchenPortal from "./components/KitchenPortal";
-import ProfileModal from "./components/ProfileModal";
-import CartDrawer from "./components/CartDrawer";
-import CustomerOrdersModal from "./components/CustomerOrdersModal";
-import OrderTrackerModal from "./components/OrderTrackerModal";
-import MenuModal from "./components/MenuModal";
-import InvoiceModal from "./components/InvoiceModal";
-import ReviewModal from "./components/ReviewModal";
-import RestaurantReviewsModal from "./components/RestaurantReviewsModal";
+const AuthModal = lazy(() => import("./components/AuthModal"));
+const AdminDashboard = lazy(() => import("./components/AdminDashboard"));
+const DeliveryDashboard = lazy(() => import("./components/DeliveryDashboard"));
+const KitchenPortal = lazy(() => import("./components/KitchenPortal"));
+const ProfileModal = lazy(() => import("./components/ProfileModal"));
+const CartDrawer = lazy(() => import("./components/CartDrawer"));
+const CustomerOrdersModal = lazy(() => import("./components/CustomerOrdersModal"));
+const OrderTrackerModal = lazy(() => import("./components/OrderTrackerModal"));
+const MenuModal = lazy(() => import("./components/MenuModal"));
+const InvoiceModal = lazy(() => import("./components/InvoiceModal"));
+const ReviewModal = lazy(() => import("./components/ReviewModal"));
+const RestaurantReviewsModal = lazy(() => import("./components/RestaurantReviewsModal"));
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -1751,6 +1751,28 @@ function App() {
     }
   }
 
+  const filteredRestaurants = useMemo(() => {
+    return restaurants
+      .filter((restaurant) => {
+        if (globalVegOnly && !restaurant.isPureVeg) return false;
+        if (selectedCuisineFilter === "All") return true;
+        if (selectedCuisineFilter === "Favorites") return favorites.has(restaurant._id);
+        if (selectedCuisineFilter === "Pure Veg") return restaurant.isPureVeg;
+        if (selectedCuisineFilter === "Fast") return Number(restaurant.deliveryTime) <= 30;
+        if (selectedCuisineFilter === "Budget") return Number(restaurant.costForTwo) <= 350;
+        return (restaurant.cuisines || []).some((c) =>
+          c.toLowerCase().includes(selectedCuisineFilter.toLowerCase())
+        );
+      })
+      .slice()
+      .sort((a, b) => {
+        if (sortBy === "rating") return (b.rating || 0) - (a.rating || 0);
+        if (sortBy === "time") return (a.deliveryTime || 99) - (b.deliveryTime || 99);
+        if (sortBy === "cost") return (a.costForTwo || 9999) - (b.costForTwo || 9999);
+        return 0;
+      });
+  }, [restaurants, globalVegOnly, selectedCuisineFilter, favorites, sortBy]);
+
   return (
     <div className="app">
       {isOffline && (
@@ -1972,25 +1994,7 @@ function App() {
         </div>
 
         <section className="grid">
-          {restaurants
-            .filter((restaurant) => {
-              if (globalVegOnly && !restaurant.isPureVeg) return false;
-              if (selectedCuisineFilter === "All") return true;
-              if (selectedCuisineFilter === "Favorites") return favorites.has(restaurant._id);
-              if (selectedCuisineFilter === "Pure Veg") return restaurant.isPureVeg;
-              if (selectedCuisineFilter === "Fast") return Number(restaurant.deliveryTime) <= 30;
-              if (selectedCuisineFilter === "Budget") return Number(restaurant.costForTwo) <= 350;
-              return (restaurant.cuisines || []).some((c) =>
-                c.toLowerCase().includes(selectedCuisineFilter.toLowerCase())
-              );
-            })
-            .slice()
-            .sort((a, b) => {
-              if (sortBy === "rating") return (b.rating || 0) - (a.rating || 0);
-              if (sortBy === "time") return (a.deliveryTime || 99) - (b.deliveryTime || 99);
-              if (sortBy === "cost") return (a.costForTwo || 9999) - (b.costForTwo || 9999);
-              return 0;
-            })
+          {filteredRestaurants
             .map((restaurant) => (
             <article className="card" key={restaurant._id}>
               {restaurant.image && (
@@ -2056,6 +2060,7 @@ function App() {
         </section>
       </main>
 
+      <Suspense fallback={null}>
       <CartDrawer
         cartOpen={cartOpen}
         setCartOpen={setCartOpen}
@@ -2387,7 +2392,9 @@ function App() {
           </div>
         )}
 
-        {/* Swiggy/Zomato style Floating Cart Pill for Mobile */}
+      </Suspense>
+
+      {/* Swiggy/Zomato style Floating Cart Pill for Mobile */}
         {cart.length > 0 && !cartOpen && (
           <div className="mobile-floating-cart-pill" onClick={() => setCartOpen(true)}>
             <div className="mobile-floating-cart-info">
