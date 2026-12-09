@@ -43,6 +43,26 @@ export default function DeliveryDashboard({
         </div>
         {partnerOrdersError && <p className="admin-stream-error" role="alert">{partnerOrdersError}</p>}
         {locationError && <p className="admin-stream-error" role="alert">{locationError}</p>}
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 14 }}>
+          <div style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 10, padding: "10px 12px" }}>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Active Trips</div>
+            <strong style={{ fontSize: 18, color: "#1d4ed8" }}>
+              {partnerOrders.filter((o) => String(o.assignedPartnerId || "") === String(user.id) && o.status !== "DELIVERED" && o.status !== "CANCELLED").length}
+            </strong>
+          </div>
+          <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 12px" }}>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Completed Trips</div>
+            <strong style={{ fontSize: 18, color: "#15803d" }}>
+              {partnerOrders.filter((o) => String(o.assignedPartnerId || "") === String(user.id) && o.status === "DELIVERED").length}
+            </strong>
+          </div>
+          <div style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 10, padding: "10px 12px" }}>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Tips Earned</div>
+            <strong style={{ fontSize: 18, color: "#a16207" }}>
+              ₹{partnerOrders.filter((o) => String(o.assignedPartnerId || "") === String(user.id) && o.status === "DELIVERED").reduce((s, o) => s + (o.tip || 0), 0)}
+            </strong>
+          </div>
+        </div>
         {partnerOrders.length === 0 ? <p className="muted">No open or assigned orders right now.</p> : (
           <div className="admin-order-list">
             {partnerOrders.map((order) => {
@@ -59,7 +79,22 @@ export default function DeliveryDashboard({
                     <>
                       <p><b>Customer:</b> {order.customerName}</p>
                       <p><b>Phone:</b> {order.customerPhone}</p>
-                      <p><b>Address:</b> {order.deliveryAddress}</p>
+                      <p>
+                        <b>Address:</b> {order.deliveryAddress}{" "}
+                        <a
+                          href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(order.deliveryAddress || "")}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          style={{ fontSize: 12, fontWeight: 700, color: "#ea580c", marginLeft: 6 }}
+                        >
+                          🗺️ Directions
+                        </a>
+                      </p>
+                      {order.cookingInstructions && (
+                        <p style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: "#854d0e" }}>
+                          📝 <b>Customer Note:</b> {order.cookingInstructions}
+                        </p>
+                      )}
                       {order.status === "PREPARING" && (
                         <button type="button" className="partner-action" onClick={() => updateDeliveryStatus(order, "OUT_FOR_DELIVERY")}>
                           Start delivery

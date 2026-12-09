@@ -1143,6 +1143,10 @@ app.post('/api/orders', orderLimiter, optionalAuth, async (req, res) => {
     const isCod = paymentMethod === 'COD';
     const deliveryOtp = String(Math.floor(1000 + Math.random() * 9000));
 
+    const cookingInstructions = typeof req.body.cookingInstructions === 'string'
+      ? req.body.cookingInstructions.trim().slice(0, 200)
+      : '';
+
     const newOrder = await Order.create({
       orderCode,
       userId: req.user ? req.user.id : null,
@@ -1161,6 +1165,7 @@ app.post('/api/orders', orderLimiter, optionalAuth, async (req, res) => {
       grandTotal,
       paymentMethod: isCod ? 'COD' : 'RAZORPAY',
       paymentStatus: isCod ? 'COD' : 'PENDING',
+      cookingInstructions,
       deliveryOtp
     });
 

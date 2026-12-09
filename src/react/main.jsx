@@ -181,6 +181,8 @@ function App() {
   const [adminStreamStatus, setAdminStreamStatus] = useState("offline");
   const [adminStreamError, setAdminStreamError] = useState("");
   const [notice, setNotice] = useState("");
+  const [sortBy, setSortBy] = useState("recommended");
+  const [cookingInstructions, setCookingInstructions] = useState("");
   const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [reviewModalOrder, setReviewModalOrder] = useState(null);
@@ -1375,8 +1377,10 @@ function App() {
           customerName: user?.name || "React Customer",
           customerPhone: user?.phone || "9876543210",
           deliveryAddress: selectedAddress,
+          cookingInstructions: cookingInstructions.trim() || undefined,
         }),
       });
+      setCookingInstructions("");
 
       api("/api/auth/me").then(setUser).catch(() => {});
       api("/api/user/wallet").then(setWalletData).catch(() => {});
@@ -1877,30 +1881,44 @@ function App() {
           <div className="offer">50% OFF</div>
         </section>
 
-        {/* Horizontal Cuisine & Quick Filter Pills Bar */}
-        <div className="cuisine-filter-bar">
-          {[
-            ["All", "🍽️ All Cuisines"],
-            ["Biryani", "🍚 Biryani"],
-            ["North Indian", "🥘 North Indian"],
-            ["Thalis", "🍛 Thalis"],
-            ["Pizza", "🍕 Pizza"],
-            ["Burgers", "🍔 Burgers"],
-            ["South Indian", "🥞 South Indian"],
-            ["Chinese", "🍜 Chinese"],
-            ["Pure Veg", "🌱 Pure Veg"],
-            ["Fast", "⚡ Under 30 Mins"],
-            ["Budget", "💰 Under ₹350"],
-          ].map(([key, label]) => (
-            <button
-              type="button"
-              key={key}
-              className={`cuisine-pill ${selectedCuisineFilter === key ? "active" : ""}`}
-              onClick={() => setSelectedCuisineFilter(key)}
-            >
-              {label}
-            </button>
-          ))}
+        {/* Horizontal Cuisine & Quick Filter Pills Bar + Sort */}
+        <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
+          <div className="cuisine-filter-bar" style={{ flex: 1 }}>
+            {[
+              ["All", "🍽️ All Cuisines"],
+              ["Favorites", "❤️ Favorites"],
+              ["Biryani", "🍚 Biryani"],
+              ["North Indian", "🥘 North Indian"],
+              ["Thalis", "🍛 Thalis"],
+              ["Pizza", "🍕 Pizza"],
+              ["Burgers", "🍔 Burgers"],
+              ["South Indian", "🥞 South Indian"],
+              ["Chinese", "🍜 Chinese"],
+              ["Pure Veg", "🌱 Pure Veg"],
+              ["Fast", "⚡ Under 30 Mins"],
+              ["Budget", "💰 Under ₹350"],
+            ].map(([key, label]) => (
+              <button
+                type="button"
+                key={key}
+                className={`cuisine-pill ${selectedCuisineFilter === key ? "active" : ""}`}
+                onClick={() => setSelectedCuisineFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <select
+            aria-label="Sort kitchens"
+            value={sortBy}
+            onChange={(e) => setSortBy(e.target.value)}
+            style={{ padding: "8px 12px", borderRadius: 999, border: "1px solid #cbd5e1", background: "#fff", fontSize: 13, fontWeight: 600 }}
+          >
+            <option value="recommended">Sort: Recommended</option>
+            <option value="rating">Sort: Top Rated ★</option>
+            <option value="time">Sort: Fastest Delivery</option>
+            <option value="cost">Sort: Cost Low → High</option>
+          </select>
         </div>
 
         <section className="grid">
@@ -1908,12 +1926,20 @@ function App() {
             .filter((restaurant) => {
               if (globalVegOnly && !restaurant.isPureVeg) return false;
               if (selectedCuisineFilter === "All") return true;
+              if (selectedCuisineFilter === "Favorites") return favorites.has(restaurant._id);
               if (selectedCuisineFilter === "Pure Veg") return restaurant.isPureVeg;
               if (selectedCuisineFilter === "Fast") return Number(restaurant.deliveryTime) <= 30;
               if (selectedCuisineFilter === "Budget") return Number(restaurant.costForTwo) <= 350;
               return (restaurant.cuisines || []).some((c) =>
                 c.toLowerCase().includes(selectedCuisineFilter.toLowerCase())
               );
+            })
+            .slice()
+            .sort((a, b) => {
+              if (sortBy === "rating") return (b.rating || 0) - (a.rating || 0);
+              if (sortBy === "time") return (a.deliveryTime || 99) - (b.deliveryTime || 99);
+              if (sortBy === "cost") return (a.costForTwo || 9999) - (b.costForTwo || 9999);
+              return 0;
             })
             .map((restaurant) => (
             <article className="card" key={restaurant._id}>
@@ -2050,6 +2076,17 @@ function App() {
 
         
           {couponError && <p className="admin-stream-error" style={{ margin: "4px 0" }}>{couponError}</p>}
+
+          {/* Cooking / Delivery Instructions */}
+          <div className="cart-section-title">Cooking &amp; Delivery Instructions (Optional)</div>
+          <input
+            type="text"
+            maxLength={200}
+            placeholder="e.g. Less spicy, leave at door, no cutlery…"
+            value={cookingInstructions}
+            onChange={(e) => setCookingInstructions(e.target.value)}
+            style={{ width: "100%", padding: "9px 12px", borderRadius: 10, border: "1px solid #cbd5e1", marginBottom: 12, fontSize: 13 }}
+          />
 
           {/* Delivery Address Selector */}
           <div className="cart-section-title">Delivery Address</div>

@@ -43,6 +43,7 @@ const orderSchema = new mongoose.Schema(
       default: 'CONFIRMED'
     },
     cancellationReason: { type: String, default: null },
+    cookingInstructions: { type: String, trim: true, maxlength: 200, default: '' },
     cancelledAt: { type: Date, default: null },
     deliveryOtp: { type: String, default: null }
   },

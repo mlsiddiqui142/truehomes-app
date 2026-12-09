@@ -181,6 +181,26 @@ export default function KitchenPortal({
             )}
 
             {/* Portal Tab Navigation */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(135px, 1fr))", gap: 10, marginBottom: 14 }}>
+              <div style={{ background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 10, padding: "10px 12px" }}>
+                <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Active Orders</div>
+                <strong style={{ fontSize: 18, color: "#c2410c" }}>
+                  {kitchenOrders.filter((o) => !["DELIVERED", "CANCELLED"].includes(o.status)).length}
+                </strong>
+              </div>
+              <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10, padding: "10px 12px" }}>
+                <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Kitchen Revenue</div>
+                <strong style={{ fontSize: 18, color: "#15803d" }}>
+                  ₹{kitchenOrders.filter((o) => o.status !== "CANCELLED").reduce((s, o) => s + (o.grandTotal || 0), 0)}
+                </strong>
+              </div>
+              <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "10px 12px" }}>
+                <div className="muted" style={{ fontSize: 11, fontWeight: 700 }}>Dishes In Stock</div>
+                <strong style={{ fontSize: 18, color: "#0f172a" }}>
+                  {(myKitchen?.menu || []).filter((d) => d.isAvailable !== false).length}/{(myKitchen?.menu || []).length}
+                </strong>
+              </div>
+            </div>
             <div className="admin-tab-row" style={{ marginBottom: 14 }}>
               <button
                 type="button"
@@ -233,6 +253,11 @@ export default function KitchenPortal({
                         <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
                           <b>Address:</b> {ord.deliveryAddress || "Not provided"}
                         </p>
+                        {ord.cookingInstructions && (
+                          <p style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: "#854d0e", margin: "6px 0" }}>
+                            📝 <b>Instructions:</b> {ord.cookingInstructions}
+                          </p>
+                        )}
                         <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
                           <b>Delivery Partner:</b> {ord.assignedPartnerName || "Awaiting rider assignment"}
                         </p>
