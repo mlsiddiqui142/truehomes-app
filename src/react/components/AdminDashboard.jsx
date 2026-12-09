@@ -85,6 +85,7 @@ export default function AdminDashboard({
   approveSubmittedKitchen,
   rejectSubmittedKitchen,
   deleteCoupon,
+  deleteRestaurant,
   sendOrderToPartnerQueue,
   LiveDeliveryMap,
   api,
@@ -396,38 +397,74 @@ export default function AdminDashboard({
 
         {/* TAB: Add Kitchen Form */}
         {adminActiveTab === "add-kitchen" && (
-          <form className="admin-form-card" onSubmit={createRestaurant}>
-            <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Add New Restaurant / Cloud Kitchen</h3>
-            <div className="admin-form-grid">
-              <div>
-                <label>Kitchen Name *</label>
-                <input required placeholder="e.g. Royal Biryani Darbar" value={newKitchenName} onChange={(e) => setNewKitchenName(e.target.value)} />
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+            <form className="admin-form-card" onSubmit={createRestaurant}>
+              <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>Add New Restaurant / Cloud Kitchen</h3>
+              <div className="admin-form-grid">
+                <div>
+                  <label>Kitchen Name *</label>
+                  <input required placeholder="e.g. Royal Biryani Darbar" value={newKitchenName} onChange={(e) => setNewKitchenName(e.target.value)} />
+                </div>
+                <div>
+                  <label>Cuisines (comma separated) *</label>
+                  <input required placeholder="e.g. Biryani, Mughlai, Kebabs" value={newKitchenCuisines} onChange={(e) => setNewKitchenCuisines(e.target.value)} />
+                </div>
+                <div>
+                  <label>Delivery Time (mins)</label>
+                  <input type="number" min="10" max="90" value={newKitchenTime} onChange={(e) => setNewKitchenTime(e.target.value)} />
+                </div>
+                <div>
+                  <label>Cost for Two (₹)</label>
+                  <input type="number" min="50" max="5000" value={newKitchenCost} onChange={(e) => setNewKitchenCost(e.target.value)} />
+                </div>
+                <div>
+                  <label>Location</label>
+                  <input placeholder="e.g. Indirapuram, Ghaziabad" value={newKitchenLocation} onChange={(e) => setNewKitchenLocation(e.target.value)} />
+                </div>
+                <div>
+                  <label>Cover Image URL (optional)</label>
+                  <input placeholder="https://..." value={newKitchenImage} onChange={(e) => setNewKitchenImage(e.target.value)} />
+                </div>
               </div>
-              <div>
-                <label>Cuisines (comma separated) *</label>
-                <input required placeholder="e.g. Biryani, Mughlai, Kebabs" value={newKitchenCuisines} onChange={(e) => setNewKitchenCuisines(e.target.value)} />
-              </div>
-              <div>
-                <label>Delivery Time (mins)</label>
-                <input type="number" min="10" max="90" value={newKitchenTime} onChange={(e) => setNewKitchenTime(e.target.value)} />
-              </div>
-              <div>
-                <label>Cost for Two (₹)</label>
-                <input type="number" min="50" max="5000" value={newKitchenCost} onChange={(e) => setNewKitchenCost(e.target.value)} />
-              </div>
-              <div>
-                <label>Location</label>
-                <input placeholder="e.g. Indirapuram, Ghaziabad" value={newKitchenLocation} onChange={(e) => setNewKitchenLocation(e.target.value)} />
-              </div>
-              <div>
-                <label>Cover Image URL (optional)</label>
-                <input placeholder="https://..." value={newKitchenImage} onChange={(e) => setNewKitchenImage(e.target.value)} />
+              <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>
+                Save &amp; Publish Kitchen
+              </button>
+            </form>
+
+            <div className="admin-form-card">
+              <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 800 }}>Live Restaurants ({restaurants.length})</h3>
+              <div style={{ display: "grid", gap: 8, maxHeight: 260, overflowY: "auto" }}>
+                {restaurants.map((r) => (
+                  <div
+                    key={r._id}
+                    style={{
+                      display: "flex",
+                      justifyContent: "space-between",
+                      alignItems: "center",
+                      gap: 10,
+                      padding: "8px 12px",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: 10,
+                      background: "#f8fafc"
+                    }}
+                  >
+                    <div>
+                      <strong>{r.name}</strong>
+                      <div className="muted" style={{ fontSize: 12 }}>{(r.cuisines || []).join(", ")} · {r.location}</div>
+                    </div>
+                    <button
+                      type="button"
+                      className="ghost-btn"
+                      style={{ color: "#dc2626", borderColor: "#fecaca", padding: "4px 10px", fontSize: 12 }}
+                      onClick={() => deleteRestaurant(r._id, r.name)}
+                    >
+                      Delete
+                    </button>
+                  </div>
+                ))}
               </div>
             </div>
-            <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>
-              Save &amp; Publish Kitchen
-            </button>
-          </form>
+          </div>
         )}
 
         {/* TAB: Add Dish Form */}

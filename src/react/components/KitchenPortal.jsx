@@ -34,6 +34,29 @@ export default function KitchenPortal({
   const [newDishCategory, setNewDishCategory] = useState("Mains");
   const [newDishIsVeg, setNewDishIsVeg] = useState(true);
 
+  const [editingDishId, setEditingDishId] = useState(null);
+  const [editDishName, setEditDishName] = useState("");
+  const [editDishPrice, setEditDishPrice] = useState(0);
+  const [editDishCategory, setEditDishCategory] = useState("Mains");
+
+  async function saveDishEdit(dishId) {
+    try {
+      const res = await api(`/api/kitchen/my/menu/${dishId}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          name: editDishName,
+          price: Number(editDishPrice),
+          category: editDishCategory,
+        }),
+      });
+      setMyKitchen((prev) => (prev ? { ...prev, menu: res.menu } : prev));
+      setEditingDishId(null);
+      setNotice(res.message || "Dish updated!");
+    } catch (err) {
+      setNotice(err.message || "Failed to update dish");
+    }
+  }
+
   if (!kitchenOpen || (user?.role !== "kitchen_owner" && user?.role !== "admin")) return null;
 
   async function submitSelfOnboarding(e) {
@@ -280,31 +303,77 @@ export default function KitchenPortal({
                         padding: "10px 14px"
                       }}
                     >
-                      <div>
-                        <strong>{dish.name}</strong>
-                        <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>₹{dish.price} ({dish.category})</span>
-                        <div style={{ fontSize: 11, color: dish.isAvailable !== false ? "#16a34a" : "#dc2626", fontWeight: 700 }}>
-                          {dish.isAvailable !== false ? "● In Stock" : "○ Out of Stock"}
+                      {editingDishId === dish._id ? (
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", width: "100%", alignItems: "center" }}>
+                          <input
+                            value={editDishName}
+                            onChange={(e) => setEditDishName(e.target.value)}
+                            placeholder="Dish name"
+                            style={{ flex: 2, minWidth: 120 }}
+                          />
+                          <input
+                            type="number"
+                            min="10"
+                            max="5000"
+                            value={editDishPrice}
+                            onChange={(e) => setEditDishPrice(e.target.value)}
+                            style={{ width: 80 }}
+                          />
+                          <input
+                            value={editDishCategory}
+                            onChange={(e) => setEditDishCategory(e.target.value)}
+                            placeholder="Category"
+                            style={{ flex: 1, minWidth: 90 }}
+                          />
+                          <button type="button" className="partner-action" onClick={() => saveDishEdit(dish._id)} style={{ padding: "6px 10px", fontSize: 12 }}>
+                            Save
+                          </button>
+                          <button type="button" className="ghost-btn" onClick={() => setEditingDishId(null)} style={{ padding: "6px 10px", fontSize: 12 }}>
+                            Cancel
+                          </button>
                         </div>
-                      </div>
-                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                        <button
-                          type="button"
-                          className={`partner-action ${dish.isAvailable !== false ? "" : "secondary"}`}
-                          onClick={() => toggleDishStock(dish._id)}
-                          style={{ padding: "6px 12px", fontSize: 12 }}
-                        >
-                          {dish.isAvailable !== false ? "Mark Out of Stock" : "Mark In Stock"}
-                        </button>
-                        <button
-                          type="button"
-                          className="ghost-btn"
-                          onClick={() => deleteKitchenDish(dish._id, dish.name)}
-                          style={{ padding: "6px 10px", fontSize: 12, color: "#dc2626", borderColor: "#fecaca" }}
-                        >
-                          Delete
-                        </button>
-                      </div>
+                      ) : (
+                        <>
+                          <div>
+                            <strong>{dish.name}</strong>
+                            <span style={{ fontSize: 12, color: "#64748b", marginLeft: 8 }}>₹{dish.price} ({dish.category})</span>
+                            <div style={{ fontSize: 11, color: dish.isAvailable !== false ? "#16a34a" : "#dc2626", fontWeight: 700 }}>
+                              {dish.isAvailable !== false ? "● In Stock" : "○ Out of Stock"}
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              onClick={() => {
+                                setEditingDishId(dish._id);
+                                setEditDishName(dish.name);
+                                setEditDishPrice(dish.price);
+                                setEditDishCategory(dish.category || "Mains");
+                              }}
+                              style={{ padding: "6px 10px", fontSize: 12 }}
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              className={`partner-action ${dish.isAvailable !== false ? "" : "secondary"}`}
+                              onClick={() => toggleDishStock(dish._id)}
+                              style={{ padding: "6px 12px", fontSize: 12 }}
+                            >
+                              {dish.isAvailable !== false ? "Mark Out of Stock" : "Mark In Stock"}
+                            </button>
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              onClick={() => deleteKitchenDish(dish._id, dish.name)}
+                              style={{ padding: "6px 10px", fontSize: 12, color: "#dc2626", borderColor: "#fecaca" }}
+                            >
+                              Delete
+                            </button>
+                          </div>
+                        </>
+                      )}
                     </div>
                   ))}
                 </div>

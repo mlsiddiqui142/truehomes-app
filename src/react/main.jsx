@@ -1197,6 +1197,19 @@ function App() {
     });
   }
 
+  function deleteRestaurant(restaurantId, kitchenName) {
+    setConfirmDeleteModal({
+      title: "Delete Restaurant?",
+      message: `Are you sure you really want to delete "${kitchenName || "this restaurant"}" permanently?`,
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/restaurants/${restaurantId}`, { method: "DELETE" });
+        setNotice(res.message || "Restaurant deleted");
+        api(`/api/restaurants?search=${encodeURIComponent(search)}`).then(setRestaurants).catch(() => {});
+      },
+    });
+  }
+
   async function approveKitchenOrder(orderId) {
     try {
       const res = await api(`/api/kitchen/my/orders/${orderId}/approve`, { method: "PATCH" });
@@ -2272,6 +2285,7 @@ function App() {
         approveSubmittedKitchen={approveSubmittedKitchen}
         rejectSubmittedKitchen={rejectSubmittedKitchen}
         deleteCoupon={deleteCoupon}
+        deleteRestaurant={deleteRestaurant}
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}

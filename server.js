@@ -2178,6 +2178,20 @@ app.post('/api/admin/restaurants', requireAuth, requireAdmin, async (req, res) =
   }
 });
 
+// DELETE /api/admin/restaurants/:id — Admin deletes a restaurant
+app.delete('/api/admin/restaurants/:id', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid restaurant ID' });
+    }
+    const deleted = await Restaurant.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Restaurant not found' });
+    return res.json({ message: `Restaurant "${deleted.name}" deleted`, restaurantId: deleted._id });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete restaurant' });
+  }
+});
+
 app.post('/api/admin/restaurants/:id/menu', requireAuth, requireAdmin, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -2615,6 +2629,37 @@ app.post('/api/kitchen/my/menu', requireAuth, requireKitchenOwner, async (req, r
     return res.status(201).json(restaurant.menu[restaurant.menu.length - 1]);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to add dish to menu' });
+  }
+});
+
+// PATCH /api/kitchen/my/menu/:dishId — Kitchen owner edits a dish in their own kitchen
+app.patch('/api/kitchen/my/menu/:dishId', requireAuth, requireKitchenOwner, async (req, res) => {
+  try {
+    const restaurant = await Restaurant.findOne({ ownerId: req.user.id });
+    if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+    const dish = restaurant.menu.find((d) => String(d._id) === String(req.params.dishId));
+    if (!dish) return res.status(404).json({ error: 'Dish not found' });
+
+    if (typeof req.body.name === 'string' && req.body.name.trim().length >= 2) {
+      dish.name = req.body.name.trim().slice(0, 80);
+    }
+    if (req.body.price !== undefined) {
+      const price = Number(req.body.price);
+      if (!Number.isFinite(price) || price < 10 || price > 5000) {
+        return res.status(400).json({ error: 'Price must be between ₹10 and ₹5000' });
+      }
+      dish.price = price;
+    }
+    if (typeof req.body.category === 'string' && req.body.category.trim()) {
+      dish.category = req.body.category.trim().slice(0, 40);
+    }
+    if (typeof req.body.isVeg === 'boolean') {
+      dish.isVeg = req.body.isVeg;
+    }
+    await restaurant.save();
+    return res.json({ message: `Dish "${dish.name}" updated`, dish, menu: restaurant.menu });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update dish' });
   }
 });
 

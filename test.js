@@ -1958,7 +1958,18 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     const { restaurant } = await submitRes.json();
     const dishId = restaurant.menu[0]._id;
 
-    // 3. Kitchen owner deletes dish from their own menu
+    // 3a. Kitchen owner edits dish name and price
+    const editDishRes = await fetch(`${BASE_URL}/api/kitchen/my/menu/${dishId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ name: 'Crispy Aloo Samosa', price: 65, category: 'Chaat' })
+    });
+    assert.equal(editDishRes.status, 200);
+    const editDishData = await editDishRes.json();
+    assert.equal(editDishData.dish.name, 'Crispy Aloo Samosa');
+    assert.equal(editDishData.dish.price, 65);
+
+    // 3b. Kitchen owner deletes dish from their own menu
     const delDishRes = await fetch(`${BASE_URL}/api/kitchen/my/menu/${dishId}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${ownerToken}`, 'X-Forwarded-For': testIp }
@@ -1992,8 +2003,14 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     });
     assert.equal(delCpnRes.status, 200);
 
-    // Cleanup
-    await Restaurant.deleteOne({ _id: restaurant._id });
+    // 6. Admin deletes a restaurant via API
+    const delRestRes = await fetch(`${BASE_URL}/api/admin/restaurants/${restaurant._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(delRestRes.status, 200);
+
+    // Cleanup owner user
     await User.deleteOne({ _id: ownerId });
   });
 });
