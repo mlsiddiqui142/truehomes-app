@@ -188,6 +188,35 @@ function App() {
   const [adminStreamStatus, setAdminStreamStatus] = useState("offline");
   const [adminStreamError, setAdminStreamError] = useState("");
   const [notice, setNotice] = useState("");
+  const [notificationsList, setNotificationsList] = useState([]);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const unreadNotificationCount = useMemo(
+    () => notificationsList.filter((n) => !n.read).length,
+    [notificationsList]
+  );
+
+  function pushNotification(title, message) {
+    setNotificationsList((prev) => [
+      {
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        title,
+        message,
+        time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        read: false,
+      },
+      ...prev,
+    ].slice(0, 30));
+  }
+
+  function toggleNotificationsPanel() {
+    setNotifOpen((open) => {
+      const next = !open;
+      if (next) {
+        setNotificationsList((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+      }
+      return next;
+    });
+  }
   const [sortBy, setSortBy] = useState("recommended");
   const [cookingInstructions, setCookingInstructions] = useState("");
   const [menuBestsellerOnly, setMenuBestsellerOnly] = useState(false);
@@ -543,6 +572,7 @@ function App() {
                 });
                 if (isNew && ["PLACED", "CONFIRMED"].includes(ord.status)) {
                   setNotice(`🔔 New Order #${ord.orderCode} from ${ord.customerName || "Customer"} (₹${ord.grandTotal})!`);
+                  pushNotification(`New Order #${ord.orderCode}`, `₹${ord.grandTotal} · ${ord.customerName || "Customer"}`);
                   playOrderChime();
                   sendWebNotification(`New Order #${ord.orderCode}`, `Amount ₹${ord.grandTotal} · ${(ord.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}`);
                 }
@@ -588,6 +618,7 @@ function App() {
               if (payload.type === "order_ready" && payload.order) {
                 const ord = payload.order;
                 setNotice(`🛵 Order #${ord.orderCode} approved by ${ord.restaurantName || "Kitchen"}! Ready to claim (₹${ord.grandTotal}).`);
+                pushNotification(`Order #${ord.orderCode} Ready`, `${ord.restaurantName || "Kitchen"} · ₹${ord.grandTotal}`);
                 playOrderChime();
                 sendWebNotification(`Order #${ord.orderCode} Ready for Pickup`, `${ord.restaurantName || "Kitchen"} · ₹${ord.grandTotal}`);
                 api("/api/delivery/orders").then(setPartnerOrders).catch(() => {});
@@ -746,6 +777,12 @@ function App() {
                   const existingIndex = current.findIndex(
                     (order) => String(order._id) === String(event.order._id),
                   );
+                  if (existingIndex === -1) {
+                    pushNotification(
+                      `New Live Order #${event.order.orderCode}`,
+                      `${event.order.restaurantName || "Kitchen"} · ₹${event.order.grandTotal}`
+                    );
+                  }
                   const updated =
                     existingIndex >= 0
                       ? current.map((order, index) =>
@@ -1465,6 +1502,7 @@ function App() {
       setAppliedCoupon(null);
       setRiderTip(0);
       setCartOpen(false);
+      pushNotification(`Order Placed #${order.orderCode}`, `${order.restaurantName || "Kitchen"} · ₹${order.grandTotal}`);
       playOrderChime();
     } catch (error) {
       setNotice(error.message);
@@ -1484,6 +1522,8 @@ function App() {
     setAdminOpen(false);
     setDeliveryOpen(false);
     setCustomerOrdersOpen(false);
+    setNotificationsList([]);
+    setNotifOpen(false);
     setNotice("Signed out");
   }
 
@@ -1840,6 +1880,20 @@ function App() {
           <button type="button" className="desktop-only" onClick={() => setTrackerOpen(true)}>
             Track Order
           </button>
+          {user && (
+            <button
+              type="button"
+              className="notif-bell-btn"
+              onClick={toggleNotificationsPanel}
+              aria-label={`Notifications (${unreadNotificationCount} unread)`}
+              title="Notifications"
+            >
+              🔔
+              {unreadNotificationCount > 0 && (
+                <span className="notif-count-badge">{unreadNotificationCount}</span>
+              )}
+            </button>
+          )}
           <button
             className="user-profile-btn"
             onClick={() => user ? setAccountOpen((open) => !open) : setAuthOpen(true)}
@@ -1913,6 +1967,55 @@ function App() {
 
         
             <button type="button" className="logout" onClick={logout}>Logout</button>
+          </div>
+        )}
+        {notifOpen && user && (
+          <div className="account-menu notif-dropdown" role="dialog" aria-label="Notifications">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+              <strong>Notifications ({unreadNotificationCount} unread)</strong>
+              <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
+                {notificationsList.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setNotificationsList([])}
+                    style={{ width: "auto", padding: "2px 8px", fontSize: 11, background: "#f1f5f9", color: "#334155" }}
+                  >
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setNotifOpen(false)}
+                  style={{ width: "auto", padding: "2px 8px", fontSize: 13 }}
+                >
+                  ×
+                </button>
+              </div>
+            </div>
+            {notificationsList.length === 0 ? (
+              <p className="muted" style={{ fontSize: 12, margin: "6px 0" }}>No notifications yet.</p>
+            ) : (
+              <div style={{ display: "grid", gap: 6, maxHeight: 260, overflowY: "auto" }}>
+                {notificationsList.map((n) => (
+                  <div
+                    key={n.id}
+                    style={{
+                      background: "#f8fafc",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: 8,
+                      padding: "8px 10px",
+                      fontSize: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                      <strong style={{ fontSize: 12 }}>{n.title}</strong>
+                      <span className="muted" style={{ fontSize: 11 }}>{n.time}</span>
+                    </div>
+                    <div className="muted" style={{ fontSize: 11, marginTop: 2 }}>{n.message}</div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
