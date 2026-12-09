@@ -8,6 +8,9 @@ import KitchenPortal from "./components/KitchenPortal";
 import ProfileModal from "./components/ProfileModal";
 import CartDrawer from "./components/CartDrawer";
 import CustomerOrdersModal from "./components/CustomerOrdersModal";
+import OrderTrackerModal from "./components/OrderTrackerModal";
+import MenuModal from "./components/MenuModal";
+import InvoiceModal from "./components/InvoiceModal";
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -2200,217 +2203,38 @@ function App() {
       />
 
       {/* Standalone Order Tracker Modal by Code */}
-      {trackerOpen && (
-        <div className="modal-backdrop" onMouseDown={() => setTrackerOpen(false)}>
-          <section className="modal" style={{ maxWidth: 500 }} onMouseDown={(e) => e.stopPropagation()}>
-            <button type="button" className="close" onClick={() => setTrackerOpen(false)}>×</button>
-            <h2>Live Order Tracker</h2>
-            <p className="muted">Track live preparation, rider assignment, and GPS progress</p>
-
-            <form onSubmit={lookupTrackOrder} style={{ display: "flex", gap: 8, margin: "14px 0" }}>
-              <input
-                type="text"
-                placeholder="Enter order code (e.g. TH-ABC123)"
-                value={trackerCodeInput}
-                onChange={(e) => setTrackerCodeInput(e.target.value)}
-                style={{ flex: 1, textTransform: "uppercase", padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: 10, fontSize: 13 }}
-                required
-              />
-              <button type="submit" className="partner-action" disabled={trackerConnecting}>
-                {trackerConnecting ? "Tracking…" : "Track"}
-              </button>
-            </form>
-
-            {trackerError && <p className="admin-stream-error">{trackerError}</p>}
-
-            {trackedOrder && (
-              <div style={{ marginTop: 16 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                  <strong>{trackedOrder.orderCode}</strong>
-                  <span className={`order-status ${String(trackedOrder.status).toLowerCase()}`}>
-                    {trackedOrder.status}
-                  </span>
-                </div>
-
-                {/* Progress Stepper */}
-                <div className="stepper-container">
-                  {["CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].map((st, idx) => {
-                    const statuses = ["CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
-                    const currentIdx = statuses.indexOf(trackedOrder.status);
-                    const isCompleted = currentIdx >= idx;
-                    const isActive = currentIdx === idx;
-                    return (
-                      <div key={st} className={`step-node ${isCompleted ? "completed" : ""} ${isActive ? "active" : ""}`}>
-                        <div className="step-circle">{idx + 1}</div>
-                        <span>{st.replace(/_/g, " ")}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                <div style={{ background: "#f8fafc", padding: 12, borderRadius: 12, fontSize: 13, border: "1px solid #f1f5f9" }}>
-                  <p style={{ margin: "4px 0" }}><b>Kitchen:</b> {trackedOrder.restaurantName}</p>
-                  <p style={{ margin: "4px 0" }}><b>Rider:</b> {trackedOrder.assignedPartnerName || "Assigning rider…"}</p>
-                  <p style={{ margin: "4px 0" }}><b>Items:</b> {(trackedOrder.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}</p>
-                  <p style={{ margin: "4px 0" }}><b>Amount:</b> ₹{trackedOrder.grandTotal} ({trackedOrder.paymentStatus})</p>
-                  {trackedOrder.deliveryOtp && trackedOrder.status !== "DELIVERED" && trackedOrder.status !== "CANCELLED" && (
-                    <p style={{ margin: "4px 0", color: "#047857" }}>
-                      <b>Delivery Verification OTP:</b> <span className="coupon-badge" style={{ background: "#d1fae5", color: "#065f46", borderColor: "#a7f3d0" }}>{trackedOrder.deliveryOtp}</span>
-                    </p>
-                  )}
-
-                  {trackedOrder.status === "DELIVERED" && (
-                    <div style={{ marginTop: 10, padding: "10px", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10 }}>
-                      <p style={{ margin: "0 0 8px", color: "#15803d", fontWeight: 700 }}>
-                        🎉 Order has been delivered! How was your experience?
-                      </p>
-                      {!reviewedOrders.has(trackedOrder.orderCode) ? (
-                        <button
-                          type="button"
-                          className="partner-action"
-                          style={{ padding: "8px 18px", fontSize: 13 }}
-                          onClick={() => {
-                            setReviewModalOrder(trackedOrder);
-                            setFoodRating(5);
-                            setDeliveryRating(5);
-                            setReviewComment("");
-                          }}
-                        >
-                          ⭐ Rate Food & Delivery Rider
-                        </button>
-                      ) : (
-                        <span style={{ fontSize: 12, color: "#16a34a", fontWeight: 600 }}>
-                          ✓ Thank you! You have reviewed this order.
-                        </span>
-                      )}
-                    </div>
-                  )}
-
-                  {trackedOrder.status === "CANCELLED" && (
-                    <p style={{ margin: "4px 0", color: "#dc2626" }}>
-                      <b>Status:</b> Cancelled ({trackedOrder.cancellationReason || "No reason specified"})
-                    </p>
-                  )}
-                </div>
-
-                {trackedOrder.deliveryLocation && (
-                  <div style={{ marginTop: 12 }}>
-                    <p style={{ fontSize: 12, fontWeight: 700, margin: "6px 0", color: "#ea580c" }}>
-                      🛵 Rider is on the way (Live GPS)
-                    </p>
-                    <LiveDeliveryMap order={trackedOrder} />
-                  </div>
-                )}
-
-        
-              </div>
-            )}
-
-        
-          </section>
-        </div>
-      )}
+      <OrderTrackerModal
+        trackerOpen={trackerOpen}
+        setTrackerOpen={setTrackerOpen}
+        lookupTrackOrder={lookupTrackOrder}
+        trackerCodeInput={trackerCodeInput}
+        setTrackerCodeInput={setTrackerCodeInput}
+        trackerConnecting={trackerConnecting}
+        trackerError={trackerError}
+        trackedOrder={trackedOrder}
+        reviewedOrders={reviewedOrders}
+        setReviewModalOrder={setReviewModalOrder}
+        setFoodRating={setFoodRating}
+        setDeliveryRating={setDeliveryRating}
+        setReviewComment={setReviewComment}
+        LiveDeliveryMap={LiveDeliveryMap}
+        setNotice={setNotice}
+      />
 
       {/* Full Categorized Restaurant Menu Modal */}
-      {activeMenuRestaurant && (
-        <div className="modal-backdrop" onMouseDown={() => setActiveMenuRestaurant(null)}>
-          <section
-            className="modal menu-modal-container"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="menu-header-bar">
-              <div>
-                <h2>{activeMenuRestaurant.name}</h2>
-                <p className="muted">
-                  {activeMenuRestaurant.cuisines?.join(" • ")} · {activeMenuRestaurant.deliveryTime} mins · ₹{activeMenuRestaurant.costForTwo} for two
-                </p>
-              </div>
-              <button type="button" className="close" onClick={() => setActiveMenuRestaurant(null)}>×</button>
-            </div>
-
-            <div className="menu-controls-row">
-              <input
-                className="menu-search-input"
-                placeholder="Search dish in menu…"
-                value={menuSearch}
-                onChange={(e) => setMenuSearch(e.target.value)}
-              />
-              <button
-                type="button"
-                className={`veg-filter-pill ${menuVegOnly ? "active" : ""}`}
-                onClick={() => setMenuVegOnly((v) => !v)}
-              >
-                🌱 Veg Only
-              </button>
-              <button
-                type="button"
-                className={`veg-filter-pill ${menuBestsellerOnly ? "active" : ""}`}
-                onClick={() => setMenuBestsellerOnly((b) => !b)}
-              >
-                ★ Bestsellers
-              </button>
-            </div>
-
-            <div className="menu-categories-scroll">
-              {(() => {
-                const filteredDishes = (activeMenuRestaurant.menu || []).filter((d) => {
-                  if (menuVegOnly && !d.isVeg) return false;
-                  if (menuBestsellerOnly && !d.isBestseller) return false;
-                  if (menuSearch && !d.name.toLowerCase().includes(menuSearch.toLowerCase())) return false;
-                  return true;
-                });
-
-                if (filteredDishes.length === 0) {
-                  return <p className="muted" style={{ padding: "30px 0", textAlign: "center" }}>No items match your filter.</p>;
-                }
-
-                // Group by category
-                const groups = {};
-                for (const dish of filteredDishes) {
-                  const cat = dish.category || "Main Menu";
-                  if (!groups[cat]) groups[cat] = [];
-                  groups[cat].push(dish);
-                }
-
-                return Object.entries(groups).map(([cat, dishes]) => (
-                  <div className="menu-category-section" key={cat}>
-                    <h3 className="menu-category-title">{cat} ({dishes.length})</h3>
-                    <div className="menu-items-list">
-                      {dishes.map((dish) => (
-                        <div className="menu-full-item" key={dish._id}>
-                          <div className="menu-full-item-info">
-                            <div className="menu-full-item-name">
-                              <span className={dish.isVeg ? "badge-veg" : "badge-nonveg"}>
-                                {dish.isVeg ? "🟢" : "🔴"}
-                              </span>
-                              <span>{dish.name}</span>
-                              {dish.isBestseller && <span className="badge-bestseller">★ BESTSELLER</span>}
-                            </div>
-                            <div className="menu-full-item-price">₹{dish.price}</div>
-                            {dish.description && <p className="menu-full-item-desc">{dish.description}</p>}
-                          </div>
-                          <button
-                            type="button"
-                            className="partner-action"
-                            style={{ padding: "6px 14px", fontSize: 13, alignSelf: "center" }}
-                            onClick={() => {
-                              addItem(activeMenuRestaurant, dish);
-                              setNotice(`Added ${dish.name} to cart`);
-                              playOrderChime();
-                            }}
-                          >
-                            + ADD
-                          </button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ));
-              })()}
-            </div>
-          </section>
-        </div>
-      )}
+      <MenuModal
+        activeMenuRestaurant={activeMenuRestaurant}
+        setActiveMenuRestaurant={setActiveMenuRestaurant}
+        menuSearch={menuSearch}
+        setMenuSearch={setMenuSearch}
+        menuVegOnly={menuVegOnly}
+        setMenuVegOnly={setMenuVegOnly}
+        menuBestsellerOnly={menuBestsellerOnly}
+        setMenuBestsellerOnly={setMenuBestsellerOnly}
+        addItem={addItem}
+        setNotice={setNotice}
+        playOrderChime={playOrderChime}
+      />
       {/* Kitchen Owner Portal Modal */}
       <KitchenPortal
         kitchenOpen={kitchenOpen}
@@ -2434,103 +2258,11 @@ function App() {
       />
 
       {/* Invoice / Tax Receipt Modal */}
-      {invoiceOrder && (
-        <div className="modal-backdrop" onMouseDown={() => setInvoiceOrder(null)}>
-          <section
-            className="invoice-modal"
-            onMouseDown={(e) => e.stopPropagation()}
-          >
-            <div className="no-print" style={{ display: "flex", justifyContent: "flex-end" }}>
-              <button type="button" className="close" onClick={() => setInvoiceOrder(null)}>×</button>
-            </div>
-            <div className="invoice-header">
-              <div className="invoice-brand">True<span>Homes</span></div>
-              <p style={{ fontSize: 13, fontWeight: 700, margin: "2px 0", color: "#1e293b" }}>Tax Invoice / Order Receipt</p>
-              <div className="invoice-meta">
-                <span>Order: <b>{invoiceOrder.orderCode}</b></span> · <span>Date: {new Date(invoiceOrder.createdAt || Date.now()).toLocaleDateString()}</span>
-              </div>
-            </div>
-
-            <div style={{ fontSize: 11, color: "#64748b", margin: "8px 0" }}>
-              <div><b>Kitchen:</b> {invoiceOrder.restaurantName}</div>
-              <div><b>Delivered to:</b> {invoiceOrder.customerName || user?.name} · {invoiceOrder.deliveryAddress}</div>
-              <div><b>Payment:</b> {invoiceOrder.paymentMethod} ({invoiceOrder.paymentStatus})</div>
-            </div>
-
-            <table className="invoice-table">
-              <thead>
-                <tr>
-                  <th>Item</th>
-                  <th style={{ textAlign: "center" }}>Qty</th>
-                  <th style={{ textAlign: "right" }}>Price</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(invoiceOrder.items || []).map((it, idx) => (
-                  <tr key={idx}>
-                    <td>{it.name}</td>
-                    <td style={{ textAlign: "center" }}>{it.qty}</td>
-                    <td style={{ textAlign: "right" }}>₹{(it.unitPrice || 0) * (it.qty || 1)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-
-            <div style={{ marginTop: 12 }}>
-              <div className="invoice-breakdown-row">
-                <span>Items Subtotal</span>
-                <span>₹{invoiceOrder.itemTotal || invoiceOrder.grandTotal}</span>
-              </div>
-              {invoiceOrder.discount > 0 && (
-                <div className="invoice-breakdown-row" style={{ color: "#059669" }}>
-                  <span>Discount</span>
-                  <span>-₹{invoiceOrder.discount}</span>
-                </div>
-              )}
-
-        
-              <div className="invoice-breakdown-row">
-                <span>Delivery Fee</span>
-                <span>₹{invoiceOrder.deliveryFee || 0}</span>
-              </div>
-              <div className="invoice-breakdown-row">
-                <span>GST (5% Taxes)</span>
-                <span>₹{invoiceOrder.tax || Math.round((invoiceOrder.itemTotal || 0) * 0.05)}</span>
-              </div>
-              {invoiceOrder.tip > 0 && (
-                <div className="invoice-breakdown-row" style={{ color: "#ea580c" }}>
-                  <span>Rider Tip</span>
-                  <span>₹{invoiceOrder.tip}</span>
-                </div>
-              )}
-
-        
-              <div className="invoice-total-row">
-                <span>Total Paid</span>
-                <span>₹{invoiceOrder.grandTotal}</span>
-              </div>
-            </div>
-
-            <div className="no-print" style={{ display: "flex", gap: 10, marginTop: 20 }}>
-              <button
-                type="button"
-                className="partner-action"
-                style={{ flex: 1 }}
-                onClick={() => window.print()}
-              >
-                🖨️ Print / Save Receipt
-              </button>
-              <button
-                type="button"
-                className="partner-action secondary"
-                onClick={() => setInvoiceOrder(null)}
-              >
-                Close
-              </button>
-            </div>
-          </section>
-        </div>
-      )}
+      <InvoiceModal
+        invoiceOrder={invoiceOrder}
+        setInvoiceOrder={setInvoiceOrder}
+        user={user}
+      />
 
       {reviewModalOrder && (
         <div className="modal-backdrop" onMouseDown={() => setReviewModalOrder(null)}>
