@@ -87,6 +87,7 @@ export default function AdminDashboard({
   deleteCoupon,
   deleteRestaurant,
   sendOrderToPartnerQueue,
+  cancelAdminOrder,
   LiveDeliveryMap,
   api,
   openRootMasterSuite,
@@ -785,11 +786,23 @@ export default function AdminDashboard({
                   <p><b>Total:</b> ₹{order.grandTotal}</p>
                   <p><b>Placed:</b> {order.createdAt ? new Date(order.createdAt).toLocaleString() : "Not provided"}</p>
                   {order.assignedPartnerId && <p><b>Delivery partner:</b> {order.assignedPartnerName || "Assigned"}</p>}
-                  {order.status === "CONFIRMED" && (
-                    <button type="button" className="partner-action" onClick={() => sendOrderToPartnerQueue(order)}>
-                      Send to partner claim queue
-                    </button>
-                  )}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+                    {order.status === "CONFIRMED" && (
+                      <button type="button" className="partner-action" onClick={() => sendOrderToPartnerQueue(order)}>
+                        Send to partner claim queue
+                      </button>
+                    )}
+                    {user?.isRootAdmin && !["DELIVERED", "CANCELLED"].includes(order.status) && cancelAdminOrder && (
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        style={{ color: "#dc2626", borderColor: "#fecaca", fontSize: 12, padding: "6px 12px" }}
+                        onClick={() => cancelAdminOrder(order)}
+                      >
+                        ✕ Cancel Order
+                      </button>
+                    )}
+                  </div>
                   {order.status === "PREPARING" && !order.assignedPartnerId && (
                     <p className="muted">Available in the delivery partner claim queue.</p>
                   )}

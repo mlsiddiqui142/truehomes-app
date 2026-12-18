@@ -2283,7 +2283,24 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     });
     assert.equal(delAvatarRes.status, 200);
 
-    // 9. Root Admin permanently deletes order, restaurant, and normal admin, leaving Audit Logs
+    // 9. Normal Admin CANNOT cancel live order via Root Admin route; Root Admin CAN cancel it
+    const normCancelOrder = await fetch(`${BASE_URL}/api/admin/orders/${placedOrder._id}/cancel`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ reason: 'Unauthorized attempt' })
+    });
+    assert.equal(normCancelOrder.status, 403);
+
+    const rootCancelOrder = await fetch(`${BASE_URL}/api/admin/orders/${placedOrder._id}/cancel`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ reason: 'Cancelled by Root Admin in test' })
+    });
+    assert.equal(rootCancelOrder.status, 200);
+    const rootCancelData = await rootCancelOrder.json();
+    assert.equal(rootCancelData.order.status, 'CANCELLED');
+
+    // 10. Root Admin permanently deletes order, restaurant, and normal admin, leaving Audit Logs
     const rootDelOrder = await fetch(`${BASE_URL}/api/admin/orders/${placedOrder._id}`, {
       method: 'DELETE',
       headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }

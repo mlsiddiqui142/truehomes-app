@@ -1652,6 +1652,24 @@ function App() {
     }
   }
 
+  function cancelAdminOrder(order) {
+    setConfirmDeleteModal({
+      title: `Cancel Live Order ${order.orderCode}?`,
+      message: `Are you sure you really want to cancel this live order from ${order.restaurantName || "this kitchen"}?`,
+      confirmLabel: "Yes, Cancel Order",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/orders/${order._id}/cancel`, {
+          method: "PATCH",
+          body: JSON.stringify({ reason: "Cancelled by Root Admin from Live Orders" }),
+        });
+        setAdminOrders((current) =>
+          current.map((item) => (String(item._id) === String(order._id) ? res.order : item))
+        );
+        setNotice(res.message || `Order ${order.orderCode} cancelled`);
+      },
+    });
+  }
+
   async function approvePartner(partnerId) {
     try {
       await api(`/api/admin/delivery-partners/${partnerId}/approve`, { method: "PATCH" });
@@ -2318,6 +2336,7 @@ function App() {
         deleteCoupon={deleteCoupon}
         deleteRestaurant={deleteRestaurant}
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
+        cancelAdminOrder={cancelAdminOrder}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
         openRootMasterSuite={() => {

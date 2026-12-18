@@ -1685,6 +1685,76 @@ app.patch('/api/admin/orders/:id/status', requireAuth, requireAdmin, async (req,
   }
 });
 
+// PATCH /api/admin/orders/:id/cancel — Root Admin cancels any live order (with audit & refund)
+app.patch('/api/admin/orders/:id/cancel', requireAuth, requireRootAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (['DELIVERED', 'CANCELLED'].includes(order.status)) {
+      return res.status(409).json({ error: `Order is already ${order.status}` });
+    }
+
+    const reason = typeof req.body.reason === 'string' && req.body.reason.trim()
+      ? req.body.reason.trim().slice(0, 150)
+      : 'Cancelled by Root Admin';
+
+    const previousStatus = order.status;
+    const updated = await Order.findByIdAndUpdate(
+      order._id,
+      {
+        $set: {
+          status: 'CANCELLED',
+          cancellationReason: reason,
+          cancelledAt: new Date(),
+          paymentStatus: order.paymentStatus === 'PAID' ? 'REFUNDED' : order.paymentStatus
+        },
+        $unset: { deliveryLocation: 1 },
+        $push: {
+          statusHistory: {
+            previousStatus,
+            currentStatus: 'CANCELLED',
+            updatedBy: req.user?.name || 'Root Admin',
+            role: 'root_admin',
+            notes: reason
+          }
+        }
+      },
+      { new: true }
+    );
+
+    if (order.walletAmountUsed > 0 && order.userId) {
+      await User.findByIdAndUpdate(order.userId, { $inc: { walletBalance: order.walletAmountUsed } });
+      await WalletTransaction.create({
+        userId: order.userId,
+        type: 'REFUND',
+        amount: order.walletAmountUsed,
+        orderId: order._id,
+        orderCode: order.orderCode,
+        description: `Refund for Root Admin cancelled order ${order.orderCode}`
+      });
+    }
+
+    await recordAudit(req, 'ROOT_CANCEL_ORDER', 'Order', order._id, `Cancelled ${order.orderCode}: ${reason}`);
+    if (order.userId) {
+      await pushPersistentNotification(
+        order.userId,
+        'customer',
+        `Order #${order.orderCode} Cancelled`,
+        reason,
+        'order',
+        order.orderCode
+      );
+    }
+    broadcastOrderUpdate(updated);
+    return res.json({ message: `Order ${order.orderCode} cancelled.`, order: updated });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to cancel order' });
+  }
+});
+
 app.get('/api/admin/delivery-partners/pending', requireAuth, requireAdmin, async (req, res) => {
   try {
     const partners = await User.find({
