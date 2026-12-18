@@ -155,7 +155,7 @@ module.exports = function createPlatformRouter({
         User.find().select('role isApproved isSuspended createdAt').lean(),
         Restaurant.find().select('name approvalStatus isOpen rating reviewCount').lean(),
         Order.find().select('userId restaurantId restaurantName grandTotal status paymentStatus paymentMethod createdAt').lean(),
-        SupportTicket.find().select('category status restaurantId createdAt resolvedAt').lean()
+        SupportTicket.find().select('userId category status restaurantId assignedPartnerId createdAt resolvedAt').lean()
       ]);
 
       const totalUsers = users.length;
@@ -210,11 +210,45 @@ module.exports = function createPlatformRouter({
         statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
       }
 
-      // Pain point breakdown
+      // Pain point breakdown & resolution analytics
       const painPointCounts = {};
+      const userTicketCounts = {};
+      let resolvedTotalMinutes = 0;
+      let resolvedWithTimeCount = 0;
+      let pendingComplaints = 0;
+      let resolvedComplaints = 0;
+      let escalatedComplaints = 0;
+      let kitchenComplaints = 0;
+      let deliveryComplaints = 0;
+
       for (const t of tickets) {
         painPointCounts[t.category] = (painPointCounts[t.category] || 0) + 1;
+        if (t.userId) userTicketCounts[String(t.userId)] = (userTicketCounts[String(t.userId)] || 0) + 1;
+        if (t.status === 'RESOLVED') {
+          resolvedComplaints += 1;
+          if (t.resolvedAt && t.createdAt) {
+            resolvedTotalMinutes += Math.max(1, (new Date(t.resolvedAt) - new Date(t.createdAt)) / 60000);
+            resolvedWithTimeCount += 1;
+          }
+        } else if (t.status === 'ESCALATED') {
+          escalatedComplaints += 1;
+          pendingComplaints += 1;
+        } else {
+          pendingComplaints += 1;
+        }
+        if (t.restaurantId || ['Food Quality Issues', 'Missing Items', 'Incorrect Order', 'Restaurant Unavailability'].includes(t.category)) {
+          kitchenComplaints += 1;
+        }
+        if (t.assignedPartnerId || ['Late Delivery', 'Delivery Partner Communication'].includes(t.category)) {
+          deliveryComplaints += 1;
+        }
       }
+
+      const sortedPainPoints = Object.entries(painPointCounts)
+        .map(([category, count]) => ({ category, count }))
+        .sort((a, b) => b.count - a.count);
+      const repeatComplaints = Object.values(userTicketCounts).filter((c) => c > 1).length;
+      const avgResolutionMinutes = resolvedWithTimeCount ? Math.round(resolvedTotalMinutes / resolvedWithTimeCount) : 0;
 
       return res.json({
         overview: {
@@ -252,7 +286,18 @@ module.exports = function createPlatformRouter({
             neverOrdered: customersNeverOrdered
           },
           orderStatusDistribution: Object.entries(statusCounts).map(([status, count]) => ({ status, count })),
-          painPoints: Object.entries(painPointCounts).map(([category, count]) => ({ category, count }))
+          painPoints: sortedPainPoints,
+          painPointSummary: {
+            total: tickets.length,
+            pending: pendingComplaints,
+            resolved: resolvedComplaints,
+            escalated: escalatedComplaints,
+            avgResolutionMinutes,
+            repeatComplaints,
+            kitchenComplaints,
+            deliveryComplaints,
+            mostFrequentCategory: sortedPainPoints[0]?.category || 'None'
+          }
         }
       });
     } catch (err) {
@@ -397,17 +442,37 @@ module.exports = function createPlatformRouter({
       if (subject.length < 3 || description.length < 5) {
         return res.status(400).json({ error: 'Subject and detailed description are required' });
       }
+      const orderCodeClean = String(req.body.orderCode || '').trim().toUpperCase();
+      let linkedOrder = null;
+      if (orderCodeClean) {
+        linkedOrder = await Order.findOne({ orderCode: orderCodeClean }).select('restaurantId assignedPartnerId').lean();
+      }
+      let screenshotUrl = sanitizeImageUrl(req.body.screenshotUrl);
+      if (typeof req.body.screenshotData === 'string' && req.body.screenshotData) {
+        const match = req.body.screenshotData.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+        if (!match) return res.status(400).json({ error: 'Valid PNG, JPEG, or WebP screenshot required' });
+        const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+        const buf = Buffer.from(match[2], 'base64');
+        if (buf.length > 1024 * 1024) return res.status(400).json({ error: 'Screenshot must be under 1 MB' });
+        const dir = path.join(__dirname, '..', 'public', 'uploads', 'support');
+        fs.mkdirSync(dir, { recursive: true });
+        const fname = `ticket_${req.user.id}_${Date.now()}.${ext}`;
+        fs.writeFileSync(path.join(dir, fname), buf);
+        screenshotUrl = `/uploads/support/${fname}`;
+      }
       const ticketCode = 'SUP-' + crypto.randomBytes(3).toString('hex').toUpperCase();
       const ticket = await SupportTicket.create({
         ticketCode,
         userId: req.user.id,
         customerName: req.user.name || 'Customer',
         customerEmail: req.user.email || '',
-        orderCode: String(req.body.orderCode || '').trim().toUpperCase(),
+        orderCode: orderCodeClean,
+        restaurantId: linkedOrder?.restaurantId || null,
+        assignedPartnerId: linkedOrder?.assignedPartnerId || null,
         category,
         subject,
         description,
-        screenshotUrl: sanitizeImageUrl(req.body.screenshotUrl),
+        screenshotUrl,
         requestType: ['complaint', 'cancellation', 'refund', 'general'].includes(req.body.requestType) ? req.body.requestType : 'complaint',
         messages: [{ senderRole: req.user.role, senderName: req.user.name || 'Customer', text: description }]
       });
@@ -451,6 +516,10 @@ module.exports = function createPlatformRouter({
       const q = {};
       if (req.query.status && req.query.status !== 'ALL') q.status = req.query.status;
       if (req.query.category && req.query.category !== 'ALL') q.category = req.query.category;
+      const days = Number(req.query.days);
+      if (Number.isFinite(days) && days > 0) {
+        q.createdAt = { $gte: new Date(Date.now() - days * 86400000) };
+      }
       const tickets = await SupportTicket.find(q).sort({ createdAt: -1 }).limit(100).lean();
       return res.json(tickets);
     } catch (err) {

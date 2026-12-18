@@ -2207,9 +2207,24 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     const updTicketRes = await fetch(`${BASE_URL}/api/admin/support/tickets/${ticket._id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp },
-      body: JSON.stringify({ status: 'IN_PROGRESS' })
+      body: JSON.stringify({ status: 'RESOLVED' })
     });
     assert.equal(updTicketRes.status, 200);
+
+    const filteredTicketsRes = await fetch(`${BASE_URL}/api/admin/support/tickets?status=RESOLVED&category=${encodeURIComponent('Late Delivery')}&days=7`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(filteredTicketsRes.status, 200);
+    const filteredTickets = await filteredTicketsRes.json();
+    assert.ok(filteredTickets.some((t) => String(t._id) === String(ticket._id)));
+
+    const painAnalyticsRes = await fetch(`${BASE_URL}/api/root/analytics`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(painAnalyticsRes.status, 200);
+    const painAnalytics = await painAnalyticsRes.json();
+    assert.ok(painAnalytics.charts.painPointSummary.resolved >= 1);
+    assert.ok(painAnalytics.charts.painPointSummary.avgResolutionMinutes >= 1);
 
     const notifsBeforeRes = await fetch(`${BASE_URL}/api/notifications/my`, {
       headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }

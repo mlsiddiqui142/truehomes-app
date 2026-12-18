@@ -20,6 +20,7 @@ export default function SupportModal({ supportOpen, setSupportOpen, user, api, s
   const [orderCode, setOrderCode] = useState("");
   const [description, setDescription] = useState("");
   const [requestType, setRequestType] = useState("complaint");
+  const [screenshotData, setScreenshotData] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
@@ -35,12 +36,20 @@ export default function SupportModal({ supportOpen, setSupportOpen, user, api, s
     try {
       const created = await api("/api/support/tickets", {
         method: "POST",
-        body: JSON.stringify({ category, subject, orderCode, description, requestType }),
+        body: JSON.stringify({
+          category,
+          subject,
+          orderCode,
+          description,
+          requestType,
+          screenshotData: screenshotData || undefined,
+        }),
       });
       setTickets((prev) => [created, ...prev]);
       setSubject("");
       setOrderCode("");
       setDescription("");
+      setScreenshotData("");
       setNotice(`Support ticket ${created.ticketCode} submitted!`);
     } catch (err) {
       setNotice(err.message || "Failed to submit ticket");
@@ -103,6 +112,29 @@ export default function SupportModal({ supportOpen, setSupportOpen, user, api, s
             placeholder="Describe what happened so we can resolve it quickly…"
             style={{ width: "100%", padding: 10, borderRadius: 10, border: "1px solid #cbd5e1", marginTop: 4 }}
           />
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", marginTop: 8 }}>
+            <label className="ghost-btn" style={{ padding: "5px 12px", fontSize: 12, cursor: "pointer" }}>
+              📎 Attach Screenshot (optional)
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  const reader = new FileReader();
+                  reader.onload = () => setScreenshotData(String(reader.result || ""));
+                  reader.readAsDataURL(file);
+                }}
+              />
+            </label>
+            {screenshotData && (
+              <>
+                <span className="muted" style={{ fontSize: 11 }}>Screenshot attached ✓</span>
+                <button type="button" className="ghost-btn" style={{ padding: "3px 8px", fontSize: 11 }} onClick={() => setScreenshotData("")}>Remove</button>
+              </>
+            )}
+          </div>
           <button type="submit" className="partner-action" disabled={submitting} style={{ marginTop: 10 }}>
             {submitting ? "Submitting…" : "Submit Support Ticket"}
           </button>
@@ -121,6 +153,11 @@ export default function SupportModal({ supportOpen, setSupportOpen, user, api, s
                 </div>
                 <p className="muted" style={{ fontSize: 12, margin: "4px 0" }}>{t.category} {t.orderCode ? `· Order ${t.orderCode}` : ""}</p>
                 <p style={{ fontSize: 13, margin: "4px 0" }}>{t.description}</p>
+                {t.screenshotUrl && (
+                  <a href={t.screenshotUrl} target="_blank" rel="noreferrer" style={{ fontSize: 12, color: "#ea580c", fontWeight: 700 }}>
+                    🖼️ View Attached Screenshot
+                  </a>
+                )}
               </article>
             ))}
           </div>

@@ -41,6 +41,9 @@ export default function RootAdminDashboard({
   const [tplKitchenName, setTplKitchenName] = useState("");
   const [tplLocation, setTplLocation] = useState("Indirapuram, Ghaziabad");
   const [supportTickets, setSupportTickets] = useState([]);
+  const [ticketStatusFilter, setTicketStatusFilter] = useState("ALL");
+  const [ticketCategoryFilter, setTicketCategoryFilter] = useState("ALL");
+  const [ticketDaysFilter, setTicketDaysFilter] = useState("ALL");
   const [auditLogs, setAuditLogs] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
 
@@ -59,11 +62,15 @@ export default function RootAdminDashboard({
         .then(setRecords)
         .catch(() => {});
     } else if (section === "support" || section === "pain_points") {
-      api("/api/admin/support/tickets").then(setSupportTickets).catch(() => {});
+      const qs = new URLSearchParams();
+      if (ticketStatusFilter !== "ALL") qs.set("status", ticketStatusFilter);
+      if (ticketCategoryFilter !== "ALL") qs.set("category", ticketCategoryFilter);
+      if (ticketDaysFilter !== "ALL") qs.set("days", ticketDaysFilter);
+      api(`/api/admin/support/tickets?${qs.toString()}`).then(setSupportTickets).catch(() => {});
     } else if (section === "audit") {
       api("/api/admin/audit-logs").then(setAuditLogs).catch(() => {});
     }
-  }, [rootOpen, user?.isRootAdmin, section, recordSearch, recordPage]);
+  }, [rootOpen, user?.isRootAdmin, section, recordSearch, recordPage, ticketStatusFilter, ticketCategoryFilter, ticketDaysFilter]);
 
   if (!rootOpen || !user?.isRootAdmin) return null;
 
@@ -355,20 +362,69 @@ export default function RootAdminDashboard({
             {/* Support & Pain Points */}
             {(section === "support" || section === "pain_points") && (
               <div>
-                {section === "pain_points" && ch.painPoints && (
-                  <div className="root-chart-card" style={{ marginBottom: 14 }}>
-                    <h4>Customer Pain Points Breakdown</h4>
-                    {ch.painPoints.length === 0 ? (
-                      <p className="muted" style={{ fontSize: 12 }}>No complaints filed yet.</p>
-                    ) : (
-                      ch.painPoints.map((p) => (
-                        <div key={p.category} className="bar-metric-row">
-                          <span>{p.category}: {p.count}</span>
-                        </div>
-                      ))
+                {section === "pain_points" && (
+                  <>
+                    {ch.painPointSummary && (
+                      <div className="root-kpi-grid" style={{ marginBottom: 14 }}>
+                        {[
+                          ["Top Pain Point", ch.painPointSummary.mostFrequentCategory || "None"],
+                          ["Pending", ch.painPointSummary.pending ?? 0],
+                          ["Resolved", ch.painPointSummary.resolved ?? 0],
+                          ["Escalated", ch.painPointSummary.escalated ?? 0],
+                          ["Avg Resolution", `${ch.painPointSummary.avgResolutionMinutes ?? 0} mins`],
+                          ["Repeat Complainants", ch.painPointSummary.repeatComplaints ?? 0],
+                          ["Kitchen Complaints", ch.painPointSummary.kitchenComplaints ?? 0],
+                          ["Rider Complaints", ch.painPointSummary.deliveryComplaints ?? 0],
+                        ].map(([k, v]) => (
+                          <div key={k} className="root-kpi-card">
+                            <span>{k}</span>
+                            <strong style={{ fontSize: 15 }}>{v}</strong>
+                          </div>
+                        ))}
+                      </div>
                     )}
-                  </div>
+                    {ch.painPoints && (
+                      <div className="root-chart-card" style={{ marginBottom: 14 }}>
+                        <h4>Customer Pain Points Breakdown</h4>
+                        {ch.painPoints.length === 0 ? (
+                          <p className="muted" style={{ fontSize: 12 }}>No complaints filed yet.</p>
+                        ) : (
+                          ch.painPoints.map((p) => {
+                            const maxC = Math.max(1, ...ch.painPoints.map((x) => x.count));
+                            return (
+                              <div key={p.category} className="bar-metric-row">
+                                <span>{p.category}: {p.count}</span>
+                                <div className="bar-track"><div className="bar-fill" style={{ width: `${Math.round((p.count / maxC) * 100)}%` }} /></div>
+                              </div>
+                            );
+                          })
+                        )}
+                      </div>
+                    )}
+                  </>
                 )}
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12 }}>
+                  <select value={ticketStatusFilter} onChange={(e) => setTicketStatusFilter(e.target.value)} style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}>
+                    <option value="ALL">All Statuses</option>
+                    <option value="OPEN">Open</option>
+                    <option value="IN_PROGRESS">In Progress</option>
+                    <option value="ESCALATED">Escalated</option>
+                    <option value="RESOLVED">Resolved</option>
+                  </select>
+                  <select value={ticketCategoryFilter} onChange={(e) => setTicketCategoryFilter(e.target.value)} style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}>
+                    <option value="ALL">All Categories</option>
+                    {[
+                      "Late Delivery", "Food Quality Issues", "Missing Items", "Incorrect Order",
+                      "Payment Problems", "Refund Delays", "Restaurant Unavailability",
+                      "Delivery Partner Communication", "Application Errors", "Order Tracking Problems"
+                    ].map((c) => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <select value={ticketDaysFilter} onChange={(e) => setTicketDaysFilter(e.target.value)} style={{ padding: "6px 10px", borderRadius: 8, border: "1px solid #cbd5e1", fontSize: 12 }}>
+                    <option value="ALL">All Time</option>
+                    <option value="7">Last 7 Days</option>
+                    <option value="30">Last 30 Days</option>
+                  </select>
+                </div>
                 <div className="admin-order-list" style={{ maxHeight: 380, overflowY: "auto" }}>
                   {supportTickets.length === 0 ? (
                     <p className="muted">No support tickets found.</p>
