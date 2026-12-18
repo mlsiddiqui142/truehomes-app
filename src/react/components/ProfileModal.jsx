@@ -68,6 +68,66 @@ export default function ProfileModal({
               <p className="muted" style={{ margin: "2px 0 0", fontSize: 13 }}>
                 {user.email} {user.phone && `· ${user.phone}`}
               </p>
+              <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
+                <label className="ghost-btn" style={{ padding: "3px 10px", fontSize: 11, cursor: "pointer" }}>
+                  📷 Upload Photo
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    capture="user"
+                    style={{ display: "none" }}
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const img = new Image();
+                      const reader = new FileReader();
+                      reader.onload = () => {
+                        img.onload = async () => {
+                          const canvas = document.createElement("canvas");
+                          canvas.width = 240;
+                          canvas.height = 240;
+                          const ctx = canvas.getContext("2d");
+                          const size = Math.min(img.width, img.height);
+                          ctx.drawImage(img, (img.width - size) / 2, (img.height - size) / 2, size, size, 0, 0, 240, 240);
+                          const imageData = canvas.toDataURL("image/jpeg", 0.8);
+                          try {
+                            const res = await api("/api/user/avatar", {
+                              method: "POST",
+                              body: JSON.stringify({ imageData }),
+                            });
+                            setUser((prev) => ({ ...prev, avatar: res.avatar }));
+                            setProfileAvatarInput(res.avatar);
+                            setNotice(res.message || "Profile photo updated!");
+                          } catch (err) {
+                            setNotice(err.message || "Failed to upload photo");
+                          }
+                        };
+                        img.src = reader.result;
+                      };
+                      reader.readAsDataURL(file);
+                    }}
+                  />
+                </label>
+                {user.avatar && (
+                  <button
+                    type="button"
+                    className="ghost-btn"
+                    style={{ padding: "3px 10px", fontSize: 11, color: "#dc2626", borderColor: "#fecaca" }}
+                    onClick={async () => {
+                      try {
+                        await api("/api/user/avatar", { method: "DELETE" });
+                        setUser((prev) => ({ ...prev, avatar: "" }));
+                        setProfileAvatarInput("");
+                        setNotice("Profile photo removed");
+                      } catch (err) {
+                        setNotice(err.message || "Failed to remove photo");
+                      }
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
             </div>
           </div>
           <button type="button" className="close" onClick={() => setProfileOpen(false)}>×</button>

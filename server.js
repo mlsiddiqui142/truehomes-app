@@ -26,7 +26,7 @@ function broadcastOrderUpdate(order) {
   const value = typeof order.toObject === 'function' ? order.toObject() : { ...order };
   orderEvents.emit(order.orderCode, value);
   orderEvents.emit('admin-orders', value);
-  sendPushNotification(value).catch(() => {});
+  sendPushNotification(value).catch(() => { });
 }
 
 async function sendPushNotification(order) {
@@ -39,7 +39,7 @@ async function sendPushNotification(order) {
       status: order.status,
       userId: String(order.userId)
     });
-  } catch (_) {}
+  } catch (_) { }
 }
 
 const ORDER_TRANSITIONS = {
@@ -87,6 +87,31 @@ const RefreshSession = require('./models/RefreshSession');
 const Coupon = require('./models/Coupon');
 const Chat = require('./models/Chat');
 const WalletTransaction = require('./models/WalletTransaction');
+const AuditLog = require('./models/AuditLog');
+const Notification = require('./models/Notification');
+const createPlatformRouter = require('./routes/platformRoutes');
+
+async function recordAudit(req, action, targetType = '', targetId = '', details = '') {
+  try {
+    await AuditLog.create({
+      actorId: req.user?.id || null,
+      actorEmail: req.user?.email || '',
+      actorRole: req.user?.isRootAdmin ? 'root_admin' : (req.user?.role || 'system'),
+      action,
+      targetType,
+      targetId: String(targetId || ''),
+      details: String(details || '').slice(0, 500),
+      ip: req.ip || ''
+    });
+  } catch (_) { }
+}
+
+async function pushPersistentNotification(userId, role, title, message, type = 'info', orderCode = '') {
+  if (!userId) return;
+  try {
+    await Notification.create({ userId, role, title, message, type, orderCode, read: false });
+  } catch (_) { }
+}
 
 if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
   log('fatal', 'JWT_SECRET must be set and be at least 32 characters long');
@@ -97,7 +122,7 @@ if (!process.env.MONGO_URI) {
   process.exit(1);
 }
 if (process.env.NODE_ENV === 'production' &&
-    Boolean(process.env.RAZORPAY_KEY_ID) !== Boolean(process.env.RAZORPAY_KEY_SECRET)) {
+  Boolean(process.env.RAZORPAY_KEY_ID) !== Boolean(process.env.RAZORPAY_KEY_SECRET)) {
   log('fatal', 'RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET must both be configured');
   process.exit(1);
 }
@@ -171,7 +196,7 @@ app.post(
         if (!order) return res.status(404).json({ error: 'Order not found' });
 
         if (payment.amount !== Math.round(order.grandTotal * 100) ||
-            payment.currency !== 'INR') {
+          payment.currency !== 'INR') {
           return res.status(400).json({ error: 'Payment amount or currency mismatch' });
         }
 
@@ -398,7 +423,7 @@ function optionalAuth(req, res, next) {
         name: payload.name,
         isRootAdmin: Boolean(payload.isRootAdmin)
       };
-    } catch (_) {}
+    } catch (_) { }
   }
   return next();
 }
@@ -530,7 +555,7 @@ function validateOrderPayload(body) {
   if (nameError) return nameError;
 
   if (typeof body.customerPhone !== 'string' ||
-      !/^[0-9+\s-]{10,15}$/.test(body.customerPhone.trim())) {
+    !/^[0-9+\s-]{10,15}$/.test(body.customerPhone.trim())) {
     return 'Please enter a valid customer phone number';
   }
 
@@ -538,12 +563,12 @@ function validateOrderPayload(body) {
   if (addressError) return addressError;
 
   if (body.paymentMethod !== undefined &&
-      !['RAZORPAY', 'COD'].includes(body.paymentMethod)) {
+    !['RAZORPAY', 'COD'].includes(body.paymentMethod)) {
     return 'Invalid payment method';
   }
 
   if (body.tip !== undefined && body.tip !== null &&
-      (!Number.isFinite(Number(body.tip)) || Number(body.tip) < 0 || Number(body.tip) > 500)) {
+    (!Number.isFinite(Number(body.tip)) || Number(body.tip) < 0 || Number(body.tip) > 500)) {
     return 'Rider tip must be between ₹0 and ₹500';
   }
 
@@ -714,8 +739,8 @@ app.post('/api/auth/login', authLimiter, async (req, res) => {
       return res.status(403).json({ error: 'Admin account is awaiting Root Admin approval' });
     }
     if (typeof req.body.role === 'string' &&
-        ['customer', 'admin', 'delivery_partner', 'kitchen_owner'].includes(req.body.role) &&
-        req.body.role !== user.role) {
+      ['customer', 'admin', 'delivery_partner', 'kitchen_owner'].includes(req.body.role) &&
+      req.body.role !== user.role) {
       return res.status(403).json({ error: 'Account does not match the selected login type' });
     }
     if (req.body.adminType === 'root' && !user.isRootAdmin) {
@@ -1176,7 +1201,16 @@ app.post('/api/orders', orderLimiter, optionalAuth, async (req, res) => {
       paymentMethod: isCod ? 'COD' : 'RAZORPAY',
       paymentStatus: isCod ? 'COD' : 'PENDING',
       cookingInstructions,
-      deliveryOtp
+      deliveryOtp,
+      statusHistory: [
+        {
+          previousStatus: null,
+          currentStatus: 'CONFIRMED',
+          updatedBy: req.user?.name || customerName,
+          role: req.user?.role || 'customer',
+          notes: 'Order placed and confirmed'
+        }
+      ]
     });
 
     if (walletAmountUsed > 0 && req.user) {
@@ -1317,8 +1351,8 @@ app.post('/api/payments/razorpay/verify', orderLimiter, optionalAuth, async (req
           return res.status(502).json({ error: 'Could not verify payment with Razorpay' });
         }
         if (payment.order_id !== razorpay_order_id ||
-            payment.amount !== Math.round(order.grandTotal * 100) ||
-            payment.currency !== 'INR') {
+          payment.amount !== Math.round(order.grandTotal * 100) ||
+          payment.currency !== 'INR') {
           return res.status(400).json({ error: 'Razorpay payment does not match this order' });
         }
       }
@@ -1623,7 +1657,18 @@ app.patch('/api/admin/orders/:id/status', requireAuth, requireAdmin, async (req,
       });
     }
 
-    const update = { $set: { status } };
+    const update = {
+      $set: { status },
+      $push: {
+        statusHistory: {
+          previousStatus: currentOrder.status,
+          currentStatus: status,
+          updatedBy: req.user?.name || 'Admin',
+          role: req.user?.isRootAdmin ? 'root_admin' : (req.user?.role || 'admin'),
+          notes: `Status changed to ${status}`
+        }
+      }
+    };
     if (status === 'DELIVERED') update.$unset = { deliveryLocation: 1 };
     const order = await Order.findOneAndUpdate(
       { _id: req.params.id, status: currentOrder.status },
@@ -1965,7 +2010,7 @@ app.get('/api/delivery/orders', requireAuth, requireDeliveryPartner, async (req,
     const visibleOrders = orders.map((order) => {
       const value = { ...order };
       if (req.user.role !== 'admin' &&
-          String(value.assignedPartnerId || '') !== String(req.user.id)) {
+        String(value.assignedPartnerId || '') !== String(req.user.id)) {
         delete value.customerName;
         delete value.customerPhone;
         delete value.deliveryAddress;
@@ -2014,7 +2059,7 @@ app.patch('/api/delivery/orders/:id/claim', requireAuth, requireDeliveryPartner,
       return res.status(409).json({ error: 'Only orders being prepared can be claimed' });
     }
     if (currentOrder.assignedPartnerId &&
-        currentOrder.assignedPartnerId.toString() !== req.user.id) {
+      currentOrder.assignedPartnerId.toString() !== req.user.id) {
       return res.status(409).json({ error: 'Order already claimed by another delivery partner' });
     }
     if (String(currentOrder.assignedPartnerId || '') === req.user.id) {
@@ -2053,9 +2098,9 @@ app.patch('/api/delivery/orders/:id/location', requireAuth, requireDeliveryPartn
     }
     const { latitude, longitude } = req.body;
     if (typeof latitude !== 'number' || !Number.isFinite(latitude) ||
-        latitude < -90 || latitude > 90 ||
-        typeof longitude !== 'number' || !Number.isFinite(longitude) ||
-        longitude < -180 || longitude > 180) {
+      latitude < -90 || latitude > 90 ||
+      typeof longitude !== 'number' || !Number.isFinite(longitude) ||
+      longitude < -180 || longitude > 180) {
       return res.status(400).json({ error: 'Latitude or longitude is invalid' });
     }
 
@@ -2137,7 +2182,18 @@ app.patch('/api/delivery/orders/:id/status', requireAuth, requireDeliveryPartner
       });
     }
 
-    const update = { $set: { status } };
+    const update = {
+      $set: { status },
+      $push: {
+        statusHistory: {
+          previousStatus: order.status,
+          currentStatus: status,
+          updatedBy: req.user?.name || 'Delivery Partner',
+          role: req.user?.role || 'delivery_partner',
+          notes: `Status changed to ${status}`
+        }
+      }
+    };
     if (status === 'DELIVERED') update.$unset = { deliveryLocation: 1 };
     const updatedOrder = await Order.findOneAndUpdate(
       { _id: req.params.id, status: order.status },
@@ -2193,17 +2249,51 @@ app.post('/api/admin/restaurants', requireAuth, requireAdmin, async (req, res) =
   }
 });
 
-// DELETE /api/admin/restaurants/:id — Admin deletes a restaurant
-app.delete('/api/admin/restaurants/:id', requireAuth, requireAdmin, async (req, res) => {
+// DELETE /api/admin/restaurants/:id — Root Admin ONLY permanently deletes a restaurant
+app.delete('/api/admin/restaurants/:id', requireAuth, requireRootAdmin, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid restaurant ID' });
     }
     const deleted = await Restaurant.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Restaurant not found' });
+    await recordAudit(req, 'ROOT_DELETE_RESTAURANT', 'Restaurant', deleted._id, `Deleted "${deleted.name}"`);
     return res.json({ message: `Restaurant "${deleted.name}" deleted`, restaurantId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete restaurant' });
+  }
+});
+
+// DELETE /api/admin/users/:id — Root Admin ONLY permanently deletes a user (never self)
+app.delete('/api/admin/users/:id', requireAuth, requireRootAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid user ID' });
+    }
+    if (String(req.params.id) === String(req.user.id)) {
+      return res.status(400).json({ error: 'Root Admin cannot delete their own account' });
+    }
+    const deleted = await User.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'User not found' });
+    await recordAudit(req, 'ROOT_DELETE_USER', 'User', deleted._id, `Deleted ${deleted.email} (${deleted.role})`);
+    return res.json({ message: `User ${deleted.email} permanently deleted`, userId: deleted._id });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete user' });
+  }
+});
+
+// DELETE /api/admin/orders/:id — Root Admin ONLY permanently deletes an order
+app.delete('/api/admin/orders/:id', requireAuth, requireRootAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+    const deleted = await Order.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Order not found' });
+    await recordAudit(req, 'ROOT_DELETE_ORDER', 'Order', deleted._id, `Deleted order ${deleted.orderCode}`);
+    return res.json({ message: `Order ${deleted.orderCode} permanently deleted`, orderId: deleted._id });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete order' });
   }
 });
 
@@ -2236,21 +2326,6 @@ app.post('/api/admin/restaurants/:id/menu', requireAuth, requireAdmin, async (re
     return res.status(201).json(restaurant);
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Failed to add menu item' });
-  }
-});
-
-app.delete('/api/admin/restaurants/:id', requireAuth, requireAdmin, async (req, res) => {
-  try {
-    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-      return res.status(400).json({ error: 'Invalid restaurant ID' });
-    }
-
-    const deleted = await Restaurant.findByIdAndDelete(req.params.id);
-    if (!deleted) return res.status(404).json({ error: 'Restaurant not found' });
-
-    return res.json({ message: 'Restaurant removed', id: req.params.id });
-  } catch (err) {
-    return res.status(500).json({ error: 'Failed to delete restaurant' });
   }
 });
 
@@ -2296,16 +2371,16 @@ app.post('/api/orders/:orderCode/review', requireAuth, async (req, res) => {
 
     // Create review
     const review = await Review.create({
-      orderId:             order._id,
-      orderCode:           order.orderCode,
-      userId:              req.user.id || null,
-      restaurantId:        order.restaurantId,
-      deliveryPartnerId:   order.assignedPartnerId || null,
+      orderId: order._id,
+      orderCode: order.orderCode,
+      userId: req.user.id || null,
+      restaurantId: order.restaurantId,
+      deliveryPartnerId: order.assignedPartnerId || null,
       deliveryPartnerName: order.assignedPartnerName || '',
-      foodRating:          fr,
-      deliveryRating:      deliveryRating != null ? Number(deliveryRating) : null,
-      comment:             typeof comment === 'string' ? comment.trim().slice(0, 300) : '',
-      reviewerName:        req.user.name || 'Anonymous'
+      foodRating: fr,
+      deliveryRating: deliveryRating != null ? Number(deliveryRating) : null,
+      comment: typeof comment === 'string' ? comment.trim().slice(0, 300) : '',
+      reviewerName: req.user.name || 'Anonymous'
     });
 
     // Recalculate restaurant average rating
@@ -2500,14 +2575,15 @@ app.post('/api/admin/coupons', requireAuth, requireAdmin, async (req, res) => {
   }
 });
 
-// DELETE /api/admin/coupons/:couponId — Admin deletes a coupon
-app.delete('/api/admin/coupons/:couponId', requireAuth, requireAdmin, async (req, res) => {
+// DELETE /api/admin/coupons/:couponId — Root Admin ONLY permanently deletes a coupon
+app.delete('/api/admin/coupons/:couponId', requireAuth, requireRootAdmin, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.couponId)) {
       return res.status(400).json({ error: 'Invalid coupon ID' });
     }
     const deleted = await Coupon.findByIdAndDelete(req.params.couponId);
     if (!deleted) return res.status(404).json({ error: 'Coupon not found' });
+    await recordAudit(req, 'ROOT_DELETE_COUPON', 'Coupon', deleted._id, `Deleted coupon ${deleted.code}`);
     return res.json({ message: `Coupon ${deleted.code} deleted`, couponId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete coupon' });
@@ -2819,8 +2895,8 @@ app.get('/api/kitchen/my/orders/stream', requireAuth, requireKitchenOwner, async
 
     const initialOrders = kitchenIds.length
       ? await Order.find({ restaurantId: { $in: kitchenIds }, status: { $ne: 'CANCELLED' } })
-          .sort({ createdAt: -1 })
-          .limit(30)
+        .sort({ createdAt: -1 })
+        .limit(30)
       : [];
     send({ type: 'snapshot', orders: initialOrders });
 
@@ -2983,7 +3059,7 @@ app.get('/api/orders/:orderCode/chat/stream', optionalAuth, async (req, res) => 
     try {
       const payload = jwt.verify(req.query.token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
       req.user = { id: payload.sub, role: payload.role, name: payload.name };
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const order = await canAccessOrderChat(req, orderCode);
@@ -3079,6 +3155,15 @@ app.post('/api/user/push-subscribe', requireAuth, async (req, res) => {
     return res.status(500).json({ error: 'Failed to save push subscription' });
   }
 });
+
+app.use('/api', createPlatformRouter({
+  requireAuth,
+  requireAdmin,
+  requireRootAdmin,
+  recordAudit,
+  pushPersistentNotification,
+  sanitizeImageUrl
+}));
 
 app.use((req, res) => {
   res.sendFile(REACT_INDEX);

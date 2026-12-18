@@ -28,6 +28,8 @@ const userSchema = new mongoose.Schema(
     role: { type: String, enum: ['customer', 'admin', 'delivery_partner', 'kitchen_owner'], default: 'customer' },
     isRootAdmin: { type: Boolean, default: false },
     isApproved: { type: Boolean, default: false },
+    isSuspended: { type: Boolean, default: false },
+    otpVerified: { type: Boolean, default: true },
     isAvailable: { type: Boolean, default: true },
     walletBalance: { type: Number, default: 0, min: 0 },
     referralCode: { type: String, sparse: true, default: null },

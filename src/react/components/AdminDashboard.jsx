@@ -89,6 +89,7 @@ export default function AdminDashboard({
   sendOrderToPartnerQueue,
   LiveDeliveryMap,
   api,
+  openRootMasterSuite,
 }) {
   if (!adminOpen) return null;
 
@@ -105,6 +106,16 @@ export default function AdminDashboard({
             </p>
           </div>
           <div className="admin-dashboard-actions">
+            {user?.isRootAdmin && openRootMasterSuite && (
+              <button
+                type="button"
+                className="partner-action"
+                style={{ background: "#9d174d", padding: "6px 12px", fontSize: 12 }}
+                onClick={openRootMasterSuite}
+              >
+                👑 Root Master Analytics
+              </button>
+            )}
             <span className={`admin-stream-status ${adminStreamStatus}`}>
               {adminStreamStatus === "live"
                 ? "Live updates"
@@ -452,14 +463,16 @@ export default function AdminDashboard({
                       <strong>{r.name}</strong>
                       <div className="muted" style={{ fontSize: 12 }}>{(r.cuisines || []).join(", ")} · {r.location}</div>
                     </div>
-                    <button
-                      type="button"
-                      className="ghost-btn"
-                      style={{ color: "#dc2626", borderColor: "#fecaca", padding: "4px 10px", fontSize: 12 }}
-                      onClick={() => deleteRestaurant(r._id, r.name)}
-                    >
-                      Delete
-                    </button>
+                    {user?.isRootAdmin && (
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        style={{ color: "#dc2626", borderColor: "#fecaca", padding: "4px 10px", fontSize: 12 }}
+                        onClick={() => deleteRestaurant(r._id, r.name)}
+                      >
+                        Delete
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -578,7 +591,7 @@ export default function AdminDashboard({
                         <td>₹{c.minOrderValue || 0}</td>
                         <td className="muted">{c.description || "—"}</td>
                         <td>
-                          {c._id && (
+                          {c._id && user?.isRootAdmin && (
                             <button
                               type="button"
                               className="ghost-btn"

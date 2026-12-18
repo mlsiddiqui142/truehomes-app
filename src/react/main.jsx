@@ -13,6 +13,8 @@ const MenuModal = lazy(() => import("./components/MenuModal"));
 const InvoiceModal = lazy(() => import("./components/InvoiceModal"));
 const ReviewModal = lazy(() => import("./components/ReviewModal"));
 const RestaurantReviewsModal = lazy(() => import("./components/RestaurantReviewsModal"));
+const RootAdminDashboard = lazy(() => import("./components/RootAdminDashboard"));
+const SupportModal = lazy(() => import("./components/SupportModal"));
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -188,6 +190,8 @@ function App() {
   const [adminStreamStatus, setAdminStreamStatus] = useState("offline");
   const [adminStreamError, setAdminStreamError] = useState("");
   const [notice, setNotice] = useState("");
+  const [rootMasterOpen, setRootMasterOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
   const [notificationsList, setNotificationsList] = useState([]);
   const [notifOpen, setNotifOpen] = useState(false);
   const unreadNotificationCount = useMemo(
@@ -213,6 +217,9 @@ function App() {
       const next = !open;
       if (next) {
         setNotificationsList((prev) => prev.map((n) => (n.read ? n : { ...n, read: true })));
+        if (user) {
+          api("/api/notifications/read-all", { method: "PATCH" }).catch(() => {});
+        }
       }
       return next;
     });
@@ -1951,6 +1958,16 @@ function App() {
                 setCustomerOrdersOpen(true);
               }}>My orders</button>
             )}
+            <button type="button" onClick={() => {
+              setAccountOpen(false);
+              setSupportOpen(true);
+            }}>🎧 Support Center</button>
+            {user.isRootAdmin && (
+              <button type="button" onClick={() => {
+                setAccountOpen(false);
+                setRootMasterOpen(true);
+              }}>👑 Root Master Suite</button>
+            )}
 
         
             {user.role === "admin" && (
@@ -2303,6 +2320,10 @@ function App() {
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
+        openRootMasterSuite={() => {
+          setAdminOpen(false);
+          setRootMasterOpen(true);
+        }}
       />
 
       <CustomerOrdersModal
@@ -2359,6 +2380,8 @@ function App() {
         setReviewComment={setReviewComment}
         LiveDeliveryMap={LiveDeliveryMap}
         setNotice={setNotice}
+        user={user}
+        api={api}
       />
 
       {/* Full Categorized Restaurant Menu Modal */}
@@ -2422,6 +2445,27 @@ function App() {
         setViewingRestaurantReviews={setViewingRestaurantReviews}
         reviewsLoading={reviewsLoading}
         restaurantReviewsList={restaurantReviewsList}
+      />
+
+      <RootAdminDashboard
+        rootOpen={rootMasterOpen}
+        setRootOpen={setRootMasterOpen}
+        user={user}
+        api={api}
+        setNotice={setNotice}
+        setConfirmDeleteModal={setConfirmDeleteModal}
+        logout={logout}
+        notificationsList={notificationsList}
+        unreadNotificationCount={unreadNotificationCount}
+        toggleNotificationsPanel={toggleNotificationsPanel}
+      />
+
+      <SupportModal
+        supportOpen={supportOpen}
+        setSupportOpen={setSupportOpen}
+        user={user}
+        api={api}
+        setNotice={setNotice}
       />
 
       {/* Swiggy/Zomato/Zepto-style Profile & Address Manager Modal */}

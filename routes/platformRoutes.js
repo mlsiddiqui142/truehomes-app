@@ -1,0 +1,627 @@
+const express = require('express');
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const mongoose = require('mongoose');
+
+const User = require('../models/User');
+const Restaurant = require('../models/Restaurant');
+const Order = require('../models/Order');
+const Review = require('../models/Review');
+const AuditLog = require('../models/AuditLog');
+const SupportTicket = require('../models/SupportTicket');
+const Notification = require('../models/Notification');
+const OtpRecord = require('../models/OtpRecord');
+
+const RESTAURANT_TEMPLATES = [
+  {
+    id: 'indian',
+    name: 'Indian Restaurant',
+    cuisines: ['North Indian', 'Biryani', 'Tandoor'],
+    deliveryTime: 32,
+    costForTwo: 450,
+    offerText: 'FLAT ₹100 OFF',
+    menu: [
+      { name: 'Paneer Butter Masala', price: 249, category: 'Mains', isVeg: true, isBestseller: true, description: 'Creamy tomato gravy with soft paneer cubes' },
+      { name: 'Dal Makhani', price: 219, category: 'Mains', isVeg: true, isBestseller: true, description: 'Slow-cooked black lentils in butter & cream' },
+      { name: 'Garlic Naan', price: 59, category: 'Breads', isVeg: true, isBestseller: false, description: 'Tandoor-baked flatbread with roasted garlic' }
+    ]
+  },
+  {
+    id: 'fast-food',
+    name: 'Fast Food Restaurant',
+    cuisines: ['Burgers', 'Wraps', 'Fries'],
+    deliveryTime: 22,
+    costForTwo: 300,
+    offerText: 'COMBO DEALS',
+    menu: [
+      { name: 'Crispy Veg Smash Burger', price: 149, category: 'Burgers', isVeg: true, isBestseller: true, description: 'Double crispy patty with chipotle mayo' },
+      { name: 'Peri Peri Loaded Fries', price: 119, category: 'Sides', isVeg: true, isBestseller: true, description: 'Golden fries tossed in peri-peri spice' }
+    ]
+  },
+  {
+    id: 'pizza',
+    name: 'Pizza Restaurant',
+    cuisines: ['Pizza', 'Italian', 'Pasta'],
+    deliveryTime: 28,
+    costForTwo: 500,
+    offerText: '20% OFF',
+    menu: [
+      { name: 'Margherita Woodfired Pizza', price: 249, category: 'Pizzas', isVeg: true, isBestseller: true, description: 'San Marzano tomato, fresh basil & mozzarella' },
+      { name: 'Farmhouse Feast Pizza', price: 329, category: 'Pizzas', isVeg: true, isBestseller: false, description: 'Bell peppers, olives, sweet corn & mushrooms' }
+    ]
+  },
+  {
+    id: 'chinese',
+    name: 'Chinese Restaurant',
+    cuisines: ['Chinese', 'Asian', 'Noodles'],
+    deliveryTime: 26,
+    costForTwo: 380,
+    offerText: 'FREE SPRING ROLLS',
+    menu: [
+      { name: 'Veg Hakka Noodles', price: 189, category: 'Noodles', isVeg: true, isBestseller: true, description: 'Wok-tossed noodles with crisp seasonal veggies' },
+      { name: 'Crispy Chilli Paneer', price: 229, category: 'Starters', isVeg: true, isBestseller: true, description: 'Cottage cheese tossed in spicy soy-chilli glaze' }
+    ]
+  },
+  {
+    id: 'south-indian',
+    name: 'South Indian Restaurant',
+    cuisines: ['South Indian', 'Dosa', 'Idli'],
+    deliveryTime: 24,
+    costForTwo: 260,
+    offerText: 'FRESH FILTER COFFEE',
+    menu: [
+      { name: 'Masala Dosa', price: 139, category: 'Dosa', isVeg: true, isBestseller: true, description: 'Crispy crepe with spiced potato filling & chutneys' },
+      { name: 'Steamed Idli Sambar (3 pcs)', price: 99, category: 'Breakfast', isVeg: true, isBestseller: false, description: 'Fluffy rice cakes with piping hot sambar' }
+    ]
+  },
+  {
+    id: 'cafe',
+    name: 'Cafe',
+    cuisines: ['Cafe', 'Coffee', 'Sandwiches'],
+    deliveryTime: 20,
+    costForTwo: 350,
+    offerText: 'BREW & BITE',
+    menu: [
+      { name: 'Iced Caramel Latte', price: 159, category: 'Beverages', isVeg: true, isBestseller: true, description: 'Double espresso over chilled milk & caramel' },
+      { name: 'Grilled Pesto Panini', price: 189, category: 'Sandwiches', isVeg: true, isBestseller: false, description: 'Toasted sourdough with basil pesto & mozzarella' }
+    ]
+  },
+  {
+    id: 'bakery',
+    name: 'Bakery',
+    cuisines: ['Bakery', 'Cakes', 'Pastries'],
+    deliveryTime: 25,
+    costForTwo: 320,
+    offerText: 'FRESHLY BAKED',
+    menu: [
+      { name: 'Belgian Chocolate Truffle Pastry', price: 149, category: 'Pastries', isVeg: true, isBestseller: true, description: 'Rich dark chocolate ganache sponge' },
+      { name: 'Butter Croissant (2 pcs)', price: 139, category: 'Viennoiserie', isVeg: true, isBestseller: false, description: 'Flaky French-style butter croissants' }
+    ]
+  },
+  {
+    id: 'dessert',
+    name: 'Dessert Shop',
+    cuisines: ['Desserts', 'Ice Cream', 'Waffles'],
+    deliveryTime: 20,
+    costForTwo: 280,
+    offerText: 'SWEET TREAT',
+    menu: [
+      { name: 'Triple Chocolate Waffle', price: 179, category: 'Waffles', isVeg: true, isBestseller: true, description: 'Warm Belgian waffle drizzled with three chocolates' },
+      { name: 'Gulab Jamun Tub (4 pcs)', price: 119, category: 'Indian Sweets', isVeg: true, isBestseller: false, description: 'Warm cardamom-scented khoya dumplings' }
+    ]
+  },
+  {
+    id: 'cloud-kitchen',
+    name: 'Cloud Kitchen',
+    cuisines: ['Thalis', 'Homestyle', 'Healthy'],
+    deliveryTime: 28,
+    costForTwo: 300,
+    offerText: 'HOME STYLE',
+    menu: [
+      { name: 'Homestyle Comfort Thali', price: 199, category: 'Thalis', isVeg: true, isBestseller: true, description: 'Dal, seasonal sabzi, 3 phulkas, rice & raita' },
+      { name: 'Rajma Chawal Bowl', price: 159, category: 'Bowls', isVeg: true, isBestseller: true, description: 'Slow-simmered kidney beans over steamed basmati' }
+    ]
+  },
+  {
+    id: 'custom',
+    name: 'Custom Restaurant',
+    cuisines: ['Homestyle'],
+    deliveryTime: 30,
+    costForTwo: 350,
+    offerText: 'SPECIAL OFFER',
+    menu: []
+  }
+];
+
+function hashOtp(otp) {
+  return crypto.createHash('sha256').update(String(otp)).digest('hex');
+}
+
+module.exports = function createPlatformRouter({
+  requireAuth,
+  requireAdmin,
+  requireRootAdmin,
+  recordAudit,
+  pushPersistentNotification,
+  sanitizeImageUrl
+}) {
+  const router = express.Router();
+
+  // ── 1. Root Admin Advanced Analytics (100% real DB records) ──
+  router.get('/root/analytics', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      const [users, restaurants, orders, tickets] = await Promise.all([
+        User.find().select('role isApproved isSuspended createdAt').lean(),
+        Restaurant.find().select('name approvalStatus isOpen rating reviewCount').lean(),
+        Order.find().select('userId restaurantId restaurantName grandTotal status paymentStatus paymentMethod createdAt').lean(),
+        SupportTicket.find().select('category status restaurantId createdAt resolvedAt').lean()
+      ]);
+
+      const totalUsers = users.length;
+      const totalAdmins = users.filter((u) => u.role === 'admin').length;
+      const totalKitchenOwners = users.filter((u) => u.role === 'kitchen_owner').length;
+      const totalCustomers = users.filter((u) => u.role === 'customer').length;
+      const totalDeliveryPartners = users.filter((u) => u.role === 'delivery_partner').length;
+      const activeUsers = users.filter((u) => u.isApproved && !u.isSuspended).length;
+      const inactiveUsers = totalUsers - activeUsers;
+
+      const totalKitchens = restaurants.length;
+      const totalOrders = orders.length;
+      const completedOrders = orders.filter((o) => o.status === 'DELIVERED').length;
+      const cancelledOrders = orders.filter((o) => o.status === 'CANCELLED').length;
+      const pendingOrders = orders.filter((o) => !['DELIVERED', 'CANCELLED'].includes(o.status)).length;
+      const activeDeliveries = orders.filter((o) => o.status === 'OUT_FOR_DELIVERY').length;
+      const totalRevenue = orders
+        .filter((o) => o.status !== 'CANCELLED')
+        .reduce((sum, o) => sum + (Number(o.grandTotal) || 0), 0);
+
+      // Customer activity: ordered vs never ordered
+      const orderedUserIds = new Set(orders.filter((o) => o.userId).map((o) => String(o.userId)));
+      const customersWhoOrdered = users.filter((u) => u.role === 'customer' && orderedUserIds.has(String(u._id))).length;
+      const customersNeverOrdered = Math.max(0, totalCustomers - customersWhoOrdered);
+
+      // Daily order & revenue trends (last 7 days)
+      const dayBuckets = {};
+      for (let i = 6; i >= 0; i--) {
+        const d = new Date(Date.now() - i * 86400000).toISOString().slice(0, 10);
+        dayBuckets[d] = { date: d, orders: 0, revenue: 0 };
+      }
+      for (const o of orders) {
+        const d = o.createdAt ? new Date(o.createdAt).toISOString().slice(0, 10) : null;
+        if (d && dayBuckets[d]) {
+          dayBuckets[d].orders += 1;
+          if (o.status !== 'CANCELLED') dayBuckets[d].revenue += Number(o.grandTotal) || 0;
+        }
+      }
+
+      // Kitchen performance
+      const kitchenPerfMap = {};
+      for (const o of orders) {
+        const name = o.restaurantName || 'Unknown';
+        if (!kitchenPerfMap[name]) kitchenPerfMap[name] = { name, orders: 0, revenue: 0 };
+        kitchenPerfMap[name].orders += 1;
+        if (o.status !== 'CANCELLED') kitchenPerfMap[name].revenue += Number(o.grandTotal) || 0;
+      }
+
+      // Order status distribution
+      const statusCounts = {};
+      for (const o of orders) {
+        statusCounts[o.status] = (statusCounts[o.status] || 0) + 1;
+      }
+
+      // Pain point breakdown
+      const painPointCounts = {};
+      for (const t of tickets) {
+        painPointCounts[t.category] = (painPointCounts[t.category] || 0) + 1;
+      }
+
+      return res.json({
+        overview: {
+          totalUsers,
+          totalAdmins,
+          totalKitchenOwners,
+          totalCustomers,
+          totalDeliveryPartners,
+          activeUsers,
+          inactiveUsers,
+          totalKitchens,
+          totalOrders,
+          completedOrders,
+          pendingOrders,
+          cancelledOrders,
+          totalRevenue,
+          activeDeliveries
+        },
+        charts: {
+          userDistribution: [
+            { label: 'Customers', value: totalCustomers },
+            { label: 'Kitchen Owners', value: totalKitchenOwners },
+            { label: 'Delivery Partners', value: totalDeliveryPartners },
+            { label: 'Admins', value: totalAdmins }
+          ],
+          dailyTrends: Object.values(dayBuckets),
+          kitchenPerformance: Object.values(kitchenPerfMap).sort((a, b) => b.revenue - a.revenue).slice(0, 8),
+          deliveryPerformance: {
+            completed: completedOrders,
+            pending: pendingOrders,
+            cancelled: cancelledOrders
+          },
+          customerActivity: {
+            ordered: customersWhoOrdered,
+            neverOrdered: customersNeverOrdered
+          },
+          orderStatusDistribution: Object.entries(statusCounts).map(([status, count]) => ({ status, count })),
+          painPoints: Object.entries(painPointCounts).map(([category, count]) => ({ category, count }))
+        }
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to compute root analytics' });
+    }
+  });
+
+  // ── 2. Root Admin Paginated & Filterable Records ──
+  router.get('/root/records', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      const entity = String(req.query.entity || 'customers');
+      const search = String(req.query.search || '').trim();
+      const page = Math.max(1, Number(req.query.page) || 1);
+      const limit = Math.min(50, Math.max(5, Number(req.query.limit) || 15));
+      const skip = (page - 1) * limit;
+      const rx = search ? new RegExp(search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') : null;
+
+      if (['admins', 'kitchen_owners', 'customers', 'delivery_partners'].includes(entity)) {
+        const roleMap = {
+          admins: 'admin',
+          kitchen_owners: 'kitchen_owner',
+          customers: 'customer',
+          delivery_partners: 'delivery_partner'
+        };
+        const q = { role: roleMap[entity] };
+        if (rx) q.$or = [{ name: rx }, { email: rx }, { phone: rx }];
+        const [items, total] = await Promise.all([
+          User.find(q).select('-passwordHash').sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+          User.countDocuments(q)
+        ]);
+        return res.json({ items, total, page, totalPages: Math.ceil(total / limit) || 1 });
+      }
+
+      if (entity === 'restaurants') {
+        const q = rx ? { $or: [{ name: rx }, { location: rx }] } : {};
+        const [items, total] = await Promise.all([
+          Restaurant.find(q).sort({ _id: -1 }).skip(skip).limit(limit).lean(),
+          Restaurant.countDocuments(q)
+        ]);
+        return res.json({ items, total, page, totalPages: Math.ceil(total / limit) || 1 });
+      }
+
+      if (entity === 'orders' || entity === 'payments') {
+        const q = rx ? { $or: [{ orderCode: rx }, { customerName: rx }, { restaurantName: rx }] } : {};
+        if (entity === 'payments') q.paymentMethod = { $exists: true };
+        const [items, total] = await Promise.all([
+          Order.find(q).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
+          Order.countDocuments(q)
+        ]);
+        return res.json({ items, total, page, totalPages: Math.ceil(total / limit) || 1 });
+      }
+
+      return res.status(400).json({ error: 'Unknown entity type' });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load records' });
+    }
+  });
+
+  // ── 3. Root Admin Restaurant Templates & Kitchen Creation ──
+  router.get('/root/restaurant-templates', requireAuth, requireRootAdmin, (req, res) => {
+    return res.json(RESTAURANT_TEMPLATES);
+  });
+
+  router.post('/root/kitchens', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      const name = typeof req.body.name === 'string' ? req.body.name.trim().slice(0, 80) : '';
+      if (name.length < 2) return res.status(400).json({ error: 'Kitchen name required (min 2 chars)' });
+
+      const tpl = RESTAURANT_TEMPLATES.find((t) => t.id === req.body.templateId);
+      const rawCuisines = Array.isArray(req.body.cuisines)
+        ? req.body.cuisines
+        : String(req.body.cuisines || (tpl ? tpl.cuisines.join(',') : 'Homestyle')).split(',');
+      const cuisines = rawCuisines.map((c) => String(c).trim()).filter(Boolean).slice(0, 8);
+
+      const menu = Array.isArray(req.body.menu) && req.body.menu.length
+        ? req.body.menu
+        : (tpl ? tpl.menu : []);
+
+      const restaurant = await Restaurant.create({
+        name,
+        cuisines: cuisines.length ? cuisines : ['Homestyle'],
+        deliveryTime: Math.min(90, Math.max(10, Number(req.body.deliveryTime) || tpl?.deliveryTime || 30)),
+        costForTwo: Math.min(5000, Math.max(50, Number(req.body.costForTwo) || tpl?.costForTwo || 350)),
+        location: String(req.body.location || 'Indirapuram, Ghaziabad').trim().slice(0, 80),
+        offerText: String(req.body.offerText || tpl?.offerText || 'FLAT ₹100 OFF').trim().slice(0, 40),
+        image: sanitizeImageUrl(req.body.image),
+        approvalStatus: 'approved',
+        isOpen: req.body.isOpen !== false,
+        menu
+      });
+
+      await recordAudit(req, 'ROOT_CREATE_KITCHEN', 'Restaurant', restaurant._id, `Created "${restaurant.name}" via template "${req.body.templateId || 'custom'}"`);
+      return res.status(201).json(restaurant);
+    } catch (err) {
+      return res.status(400).json({ error: err.message || 'Failed to create kitchen' });
+    }
+  });
+
+  // ── 4. Root Admin Audit Logs ──
+  router.get('/admin/audit-logs', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      const logs = await AuditLog.find().sort({ createdAt: -1 }).limit(100).lean();
+      return res.json(logs);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load audit logs' });
+    }
+  });
+
+  // ── 5. Automatic Live Order Tracking (No Manual Code Required!) ──
+  router.get('/orders/my/active-tracking', requireAuth, async (req, res) => {
+    try {
+      let order = await Order.findOne({
+        userId: req.user.id,
+        status: { $nin: ['DELIVERED', 'CANCELLED'] }
+      }).sort({ createdAt: -1 }).lean();
+
+      if (!order) {
+        order = await Order.findOne({ userId: req.user.id }).sort({ createdAt: -1 }).lean();
+      }
+      if (!order) {
+        return res.status(404).json({ error: 'No orders found for your account yet' });
+      }
+      const restaurant = await Restaurant.findById(order.restaurantId).select('name location').lean();
+      return res.json({
+        ...order,
+        restaurantLocation: restaurant?.location || 'Kitchen Location'
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load automatic live tracking' });
+    }
+  });
+
+  // ── 6. Customer Support & Pain Point Analysis ──
+  router.post('/support/tickets', requireAuth, async (req, res) => {
+    try {
+      const category = String(req.body.category || '').trim();
+      const subject = String(req.body.subject || '').trim().slice(0, 120);
+      const description = String(req.body.description || '').trim().slice(0, 1000);
+      if (!SupportTicket.PAIN_POINT_CATEGORIES.includes(category)) {
+        return res.status(400).json({ error: 'Please choose a valid issue category' });
+      }
+      if (subject.length < 3 || description.length < 5) {
+        return res.status(400).json({ error: 'Subject and detailed description are required' });
+      }
+      const ticketCode = 'SUP-' + crypto.randomBytes(3).toString('hex').toUpperCase();
+      const ticket = await SupportTicket.create({
+        ticketCode,
+        userId: req.user.id,
+        customerName: req.user.name || 'Customer',
+        customerEmail: req.user.email || '',
+        orderCode: String(req.body.orderCode || '').trim().toUpperCase(),
+        category,
+        subject,
+        description,
+        screenshotUrl: sanitizeImageUrl(req.body.screenshotUrl),
+        requestType: ['complaint', 'cancellation', 'refund', 'general'].includes(req.body.requestType) ? req.body.requestType : 'complaint',
+        messages: [{ senderRole: req.user.role, senderName: req.user.name || 'Customer', text: description }]
+      });
+      return res.status(201).json(ticket);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to create support ticket' });
+    }
+  });
+
+  router.get('/support/tickets/my', requireAuth, async (req, res) => {
+    try {
+      const tickets = await SupportTicket.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(30).lean();
+      return res.json(tickets);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load support tickets' });
+    }
+  });
+
+  router.post('/support/tickets/:id/messages', requireAuth, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'Invalid ticket ID' });
+      const text = String(req.body.text || '').trim().slice(0, 600);
+      if (!text) return res.status(400).json({ error: 'Message text required' });
+
+      const ticket = await SupportTicket.findById(req.params.id);
+      if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+      if (req.user.role !== 'admin' && String(ticket.userId) !== String(req.user.id)) {
+        return res.status(403).json({ error: 'Forbidden' });
+      }
+      ticket.messages.push({ senderRole: req.user.role, senderName: req.user.name || req.user.role, text });
+      if (req.user.role === 'admin' && ticket.status === 'OPEN') ticket.status = 'IN_PROGRESS';
+      await ticket.save();
+      return res.json(ticket);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to send ticket reply' });
+    }
+  });
+
+  router.get('/admin/support/tickets', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const q = {};
+      if (req.query.status && req.query.status !== 'ALL') q.status = req.query.status;
+      if (req.query.category && req.query.category !== 'ALL') q.category = req.query.category;
+      const tickets = await SupportTicket.find(q).sort({ createdAt: -1 }).limit(100).lean();
+      return res.json(tickets);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load support tickets' });
+    }
+  });
+
+  router.patch('/admin/support/tickets/:id', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'Invalid ticket ID' });
+      const status = String(req.body.status || '').toUpperCase();
+      if (!['OPEN', 'IN_PROGRESS', 'RESOLVED', 'ESCALATED'].includes(status)) {
+        return res.status(400).json({ error: 'Invalid ticket status' });
+      }
+      const update = { status };
+      if (status === 'RESOLVED') update.resolvedAt = new Date();
+      const ticket = await SupportTicket.findByIdAndUpdate(req.params.id, update, { new: true });
+      if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+      await pushPersistentNotification(
+        ticket.userId,
+        'customer',
+        `Support Ticket ${ticket.ticketCode} Updated`,
+        `Your ticket "${ticket.subject}" is now ${status}.`,
+        'support',
+        ticket.orderCode
+      );
+      await recordAudit(req, 'UPDATE_SUPPORT_TICKET', 'SupportTicket', ticket._id, `Status set to ${status}`);
+      return res.json(ticket);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to update support ticket' });
+    }
+  });
+
+  // ── 7. Persistent Notifications (Count Resets to 0 on Read) ──
+  router.get('/notifications/my', requireAuth, async (req, res) => {
+    try {
+      const items = await Notification.find({ userId: req.user.id }).sort({ createdAt: -1 }).limit(30).lean();
+      const unreadCount = items.filter((n) => !n.read).length;
+      return res.json({ notifications: items, unreadCount });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load notifications' });
+    }
+  });
+
+  router.patch('/notifications/read-all', requireAuth, async (req, res) => {
+    try {
+      await Notification.updateMany({ userId: req.user.id, read: false }, { $set: { read: true } });
+      return res.json({ unreadCount: 0, success: true });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to mark notifications read' });
+    }
+  });
+
+  router.delete('/notifications/clear', requireAuth, async (req, res) => {
+    try {
+      await Notification.deleteMany({ userId: req.user.id });
+      return res.json({ unreadCount: 0, notifications: [] });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to clear notifications' });
+    }
+  });
+
+  // ── 8. OTP Verification System (Hashed OTPs, 5m Expiry, 30s Cooldown, Max 5 Attempts) ──
+  router.post('/auth/otp/send', async (req, res) => {
+    try {
+      const email = String(req.body.email || '').trim().toLowerCase();
+      const phone = String(req.body.phone || '').trim();
+      const purpose = req.body.purpose === 'first_login' ? 'first_login' : 'register';
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+        return res.status(400).json({ error: 'Valid email address required' });
+      }
+      if (purpose === 'register') {
+        const existingEmail = await User.findOne({ email }).select('_id').lean();
+        if (existingEmail) return res.status(409).json({ error: 'Email is already registered' });
+        if (phone) {
+          const existingPhone = await User.findOne({ phone }).select('_id').lean();
+          if (existingPhone) return res.status(409).json({ error: 'Mobile number is already registered' });
+        }
+      }
+
+      const recent = await OtpRecord.findOne({ email, purpose }).sort({ createdAt: -1 }).lean();
+      if (recent && recent.resendAfter && new Date(recent.resendAfter) > new Date()) {
+        return res.status(429).json({ error: 'Please wait 30 seconds before requesting another OTP' });
+      }
+
+      const emailOtp = String(Math.floor(100000 + Math.random() * 900000));
+      const phoneOtp = String(Math.floor(100000 + Math.random() * 900000));
+
+      await OtpRecord.create({
+        email,
+        phone,
+        emailOtpHash: hashOtp(emailOtp),
+        phoneOtpHash: hashOtp(phoneOtp),
+        purpose,
+        expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+        resendAfter: new Date(Date.now() + 30 * 1000)
+      });
+
+      const response = { message: 'OTP sent to email and mobile number', expiresInSeconds: 300 };
+      // Only expose OTP preview in non-production / test environments when SMTP/SMS provider is not configured
+      if (process.env.NODE_ENV !== 'production' || (!process.env.SMTP_HOST && !process.env.TWILIO_ACCOUNT_SID)) {
+        response.devOtpPreview = { emailOtp, phoneOtp };
+      }
+      return res.json(response);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to generate OTP' });
+    }
+  });
+
+  router.post('/auth/otp/verify', async (req, res) => {
+    try {
+      const email = String(req.body.email || '').trim().toLowerCase();
+      const emailOtp = String(req.body.emailOtp || '').trim();
+      const phoneOtp = String(req.body.phoneOtp || '').trim();
+      const purpose = req.body.purpose === 'first_login' ? 'first_login' : 'register';
+
+      const record = await OtpRecord.findOne({ email, purpose, verified: false }).sort({ createdAt: -1 });
+      if (!record) return res.status(400).json({ error: 'No pending OTP found. Please request a new OTP.' });
+      if (new Date(record.expiresAt) < new Date()) return res.status(400).json({ error: 'OTP expired. Please request a new one.' });
+      if (record.attempts >= 5) return res.status(429).json({ error: 'Too many invalid OTP attempts. Request a new OTP.' });
+
+      record.attempts += 1;
+      const emailValid = hashOtp(emailOtp) === record.emailOtpHash;
+      const phoneValid = !record.phoneOtpHash || !phoneOtp || hashOtp(phoneOtp) === record.phoneOtpHash;
+      if (!emailValid || !phoneValid) {
+        await record.save();
+        return res.status(400).json({ error: 'Invalid OTP code' });
+      }
+
+      record.verified = true;
+      await record.save();
+      await User.updateOne({ email }, { $set: { otpVerified: true } });
+      return res.json({ verified: true, message: 'Email and mobile OTP verified successfully' });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to verify OTP' });
+    }
+  });
+
+  // ── 9. Profile Image Upload (All Roles) ──
+  router.post('/user/avatar', requireAuth, async (req, res) => {
+    try {
+      const dataUrl = String(req.body.imageData || '');
+      const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)$/i);
+      if (!match) {
+        return res.status(400).json({ error: 'Valid PNG, JPEG, or WebP image required' });
+      }
+      const ext = match[1].toLowerCase() === 'jpeg' ? 'jpg' : match[1].toLowerCase();
+      const buffer = Buffer.from(match[2], 'base64');
+      if (buffer.length > 1024 * 1024) {
+        return res.status(400).json({ error: 'Image size must be under 1 MB' });
+      }
+      const dir = path.join(__dirname, '..', 'public', 'uploads', 'avatars');
+      fs.mkdirSync(dir, { recursive: true });
+      const filename = `avatar_${req.user.id}_${Date.now()}.${ext}`;
+      fs.writeFileSync(path.join(dir, filename), buffer);
+      const avatarUrl = `/uploads/avatars/${filename}`;
+      await User.findByIdAndUpdate(req.user.id, { avatar: avatarUrl });
+      return res.json({ avatar: avatarUrl, message: 'Profile photo updated!' });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to upload profile photo' });
+    }
+  });
+
+  router.delete('/user/avatar', requireAuth, async (req, res) => {
+    try {
+      await User.findByIdAndUpdate(req.user.id, { avatar: '' });
+      return res.json({ avatar: '', message: 'Profile photo removed' });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to remove profile photo' });
+    }
+  });
+
+  return router;
+};

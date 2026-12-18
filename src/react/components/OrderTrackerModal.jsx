@@ -1,4 +1,27 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
+
+const ELEVEN_STAGES = [
+  "Order Placed",
+  "Order Confirmed",
+  "Kitchen Accepted Order",
+  "Food Preparation Started",
+  "Food Ready",
+  "Delivery Partner Assigned",
+  "Delivery Partner Reached Kitchen",
+  "Order Picked Up",
+  "Out for Delivery",
+  "Delivery Partner Nearing Destination",
+  "Order Delivered",
+];
+
+function getStageIndex(order) {
+  if (!order) return 0;
+  if (order.status === "DELIVERED") return 10;
+  if (order.status === "OUT_FOR_DELIVERY") return order.deliveryLocation ? 9 : 8;
+  if (order.status === "PREPARING") return order.assignedPartnerId ? 5 : 3;
+  if (order.status === "CONFIRMED") return 1;
+  return 0;
+}
 
 export default function OrderTrackerModal({
   trackerOpen,
@@ -16,97 +39,146 @@ export default function OrderTrackerModal({
   setReviewComment,
   LiveDeliveryMap,
   setNotice,
+  user,
+  api,
 }) {
+  const [autoOrder, setAutoOrder] = useState(null);
+  const [autoLoading, setAutoLoading] = useState(false);
+
+  useEffect(() => {
+    if (!trackerOpen || !user || !api) return;
+    let active = true;
+    setAutoLoading(true);
+    const loadAuto = () => {
+      api("/api/orders/my/active-tracking")
+        .then((ord) => { if (active) setAutoOrder(ord); })
+        .catch(() => {})
+        .finally(() => { if (active) setAutoLoading(false); });
+    };
+    loadAuto();
+    const timer = setInterval(loadAuto, 6000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [trackerOpen, user?.id]);
+
   if (!trackerOpen) return null;
+
+  const displayOrder = trackedOrder || autoOrder;
+  const activeStage = getStageIndex(displayOrder);
 
   return (
     <div className="modal-backdrop" onMouseDown={() => setTrackerOpen(false)}>
-      <section className="modal" style={{ maxWidth: 500 }} onMouseDown={(e) => e.stopPropagation()}>
+      <section className="modal" style={{ maxWidth: 540 }} onMouseDown={(e) => e.stopPropagation()}>
         <button type="button" className="close" onClick={() => setTrackerOpen(false)}>×</button>
         <h2>Live Order Tracker</h2>
-        <p className="muted">Track live preparation, rider assignment, and GPS progress</p>
+        <p className="muted">
+          {user
+            ? "Automatically tracking your latest order in real time"
+            : "Sign in for automatic tracking or enter your order code"}
+        </p>
 
-        <form onSubmit={lookupTrackOrder} style={{ display: "flex", gap: 8, margin: "14px 0" }}>
-          <input
-            type="text"
-            placeholder="Enter order code (e.g. TH-ABC123)"
-            value={trackerCodeInput}
-            onChange={(e) => setTrackerCodeInput(e.target.value)}
-            style={{ flex: 1, textTransform: "uppercase", padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: 10, fontSize: 13 }}
-            required
-          />
-          <button type="submit" className="partner-action" disabled={trackerConnecting}>
-            {trackerConnecting ? "Tracking…" : "Track"}
-          </button>
-        </form>
+        {!user && (
+          <form onSubmit={lookupTrackOrder} style={{ display: "flex", gap: 8, margin: "14px 0" }}>
+            <input
+              type="text"
+              placeholder="Enter order code (e.g. TH-ABC123)"
+              value={trackerCodeInput}
+              onChange={(e) => setTrackerCodeInput(e.target.value)}
+              style={{ flex: 1, textTransform: "uppercase", padding: "8px 12px", border: "1px solid #cbd5e1", borderRadius: 10, fontSize: 13 }}
+              required
+            />
+            <button type="submit" className="partner-action" disabled={trackerConnecting}>
+              {trackerConnecting ? "Tracking…" : "Track"}
+            </button>
+          </form>
+        )}
 
         {trackerError && <p className="admin-stream-error">{trackerError}</p>}
+        {autoLoading && !displayOrder && <p className="muted" style={{ padding: "14px 0" }}>Loading your live order…</p>}
+        {!autoLoading && !displayOrder && user && (
+          <p className="muted" style={{ padding: "14px 0" }}>You have no orders yet. Place an order to track it live automatically!</p>
+        )}
 
-        {trackedOrder && (
-          <div style={{ marginTop: 16 }}>
+        {displayOrder && (
+          <div style={{ marginTop: 12 }}>
             <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
-                <strong>{trackedOrder.orderCode}</strong>
+                <strong>{displayOrder.orderCode}</strong>
                 <button
                   type="button"
                   className="ghost-btn"
                   style={{ padding: "2px 8px", fontSize: 11 }}
                   onClick={() => {
-                    navigator.clipboard?.writeText(trackedOrder.orderCode).catch(() => {});
-                    setNotice?.(`Copied ${trackedOrder.orderCode}`);
+                    navigator.clipboard?.writeText(displayOrder.orderCode).catch(() => {});
+                    setNotice?.(`Copied ${displayOrder.orderCode}`);
                   }}
                 >
                   📋 Copy
                 </button>
               </div>
-              <span className={`order-status ${String(trackedOrder.status).toLowerCase()}`}>
-                {trackedOrder.status}
+              <span className={`order-status ${String(displayOrder.status).toLowerCase()}`}>
+                {displayOrder.status}
               </span>
             </div>
 
-            <div className="stepper-container">
-              {["CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"].map((st, idx) => {
-                const statuses = ["CONFIRMED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"];
-                const currentIdx = statuses.indexOf(trackedOrder.status);
-                const isCompleted = currentIdx >= idx;
-                const isActive = currentIdx === idx;
-                return (
-                  <div key={st} className={`step-node ${isCompleted ? "completed" : ""} ${isActive ? "active" : ""}`}>
-                    <div className="step-circle">{idx + 1}</div>
-                    <span>{st.replace(/_/g, " ")}</span>
-                  </div>
-                );
-              })}
-            </div>
+            {displayOrder.status !== "CANCELLED" && (
+              <div className="timeline-11-stages" style={{ margin: "12px 0", display: "grid", gap: 6, maxHeight: 200, overflowY: "auto", padding: "10px 12px", background: "#f8fafc", borderRadius: 12, border: "1px solid #e2e8f0" }}>
+                {ELEVEN_STAGES.map((stage, idx) => {
+                  const done = activeStage >= idx;
+                  const current = activeStage === idx;
+                  return (
+                    <div key={stage} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, color: done ? "#0f172a" : "#94a3b8", fontWeight: current ? 800 : done ? 600 : 400 }}>
+                      <span style={{
+                        width: 18,
+                        height: 18,
+                        borderRadius: "50%",
+                        background: current ? "#ea580c" : done ? "#16a34a" : "#e2e8f0",
+                        color: done ? "#fff" : "#64748b",
+                        display: "inline-flex",
+                        alignItems: "center",
+                        justifyContent: "center",
+                        fontSize: 10,
+                        flexShrink: 0
+                      }}>
+                        {done ? "✓" : idx + 1}
+                      </span>
+                      <span>{stage}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             <div style={{ background: "#f8fafc", padding: 12, borderRadius: 12, fontSize: 13, border: "1px solid #f1f5f9" }}>
-              <p style={{ margin: "4px 0" }}><b>Kitchen:</b> {trackedOrder.restaurantName}</p>
-              <p style={{ margin: "4px 0" }}><b>Rider:</b> {trackedOrder.assignedPartnerName || "Assigning rider…"}</p>
-              <p style={{ margin: "4px 0" }}><b>Items:</b> {(trackedOrder.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}</p>
-              <p style={{ margin: "4px 0" }}><b>Amount:</b> ₹{trackedOrder.grandTotal} ({trackedOrder.paymentStatus})</p>
-              {trackedOrder.cookingInstructions && (
+              <p style={{ margin: "4px 0" }}><b>Kitchen:</b> {displayOrder.restaurantName}</p>
+              <p style={{ margin: "4px 0" }}><b>Rider:</b> {displayOrder.assignedPartnerName || "Assigning rider…"}</p>
+              <p style={{ margin: "4px 0" }}><b>Items:</b> {(displayOrder.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}</p>
+              <p style={{ margin: "4px 0" }}><b>Amount:</b> ₹{displayOrder.grandTotal} ({displayOrder.paymentStatus})</p>
+              {displayOrder.cookingInstructions && (
                 <p style={{ margin: "4px 0", color: "#854d0e" }}>
-                  <b>Instructions:</b> {trackedOrder.cookingInstructions}
+                  <b>Instructions:</b> {displayOrder.cookingInstructions}
                 </p>
               )}
-              {trackedOrder.deliveryOtp && trackedOrder.status !== "DELIVERED" && trackedOrder.status !== "CANCELLED" && (
+              {displayOrder.deliveryOtp && displayOrder.status !== "DELIVERED" && displayOrder.status !== "CANCELLED" && (
                 <p style={{ margin: "4px 0", color: "#047857" }}>
-                  <b>Delivery Verification OTP:</b> <span className="coupon-badge" style={{ background: "#d1fae5", color: "#065f46", borderColor: "#a7f3d0" }}>{trackedOrder.deliveryOtp}</span>
+                  <b>Delivery Verification OTP:</b> <span className="coupon-badge" style={{ background: "#d1fae5", color: "#065f46", borderColor: "#a7f3d0" }}>{displayOrder.deliveryOtp}</span>
                 </p>
               )}
 
-              {trackedOrder.status === "DELIVERED" && (
+              {displayOrder.status === "DELIVERED" && (
                 <div style={{ marginTop: 10, padding: "10px", background: "#f0fdf4", border: "1px solid #bbf7d0", borderRadius: 10 }}>
                   <p style={{ margin: "0 0 8px", color: "#15803d", fontWeight: 700 }}>
                     🎉 Order has been delivered! How was your experience?
                   </p>
-                  {!reviewedOrders.has(trackedOrder.orderCode) ? (
+                  {!reviewedOrders.has(displayOrder.orderCode) ? (
                     <button
                       type="button"
                       className="partner-action"
                       style={{ padding: "8px 18px", fontSize: 13 }}
                       onClick={() => {
-                        setReviewModalOrder(trackedOrder);
+                        setReviewModalOrder(displayOrder);
                         setFoodRating(5);
                         setDeliveryRating(5);
                         setReviewComment("");
@@ -122,19 +194,19 @@ export default function OrderTrackerModal({
                 </div>
               )}
 
-              {trackedOrder.status === "CANCELLED" && (
+              {displayOrder.status === "CANCELLED" && (
                 <p style={{ margin: "4px 0", color: "#dc2626" }}>
-                  <b>Status:</b> Cancelled ({trackedOrder.cancellationReason || "No reason specified"})
+                  <b>Status:</b> Cancelled ({displayOrder.cancellationReason || "No reason specified"})
                 </p>
               )}
             </div>
 
-            {trackedOrder.deliveryLocation && (
+            {displayOrder.deliveryLocation && (
               <div style={{ marginTop: 12 }}>
                 <p style={{ fontSize: 12, fontWeight: 700, margin: "6px 0", color: "#ea580c" }}>
                   🛵 Rider is on the way (Live GPS)
                 </p>
-                <LiveDeliveryMap order={trackedOrder} />
+                <LiveDeliveryMap order={displayOrder} />
               </div>
             )}
           </div>

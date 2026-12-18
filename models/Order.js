@@ -45,7 +45,17 @@ const orderSchema = new mongoose.Schema(
     cancellationReason: { type: String, default: null },
     cookingInstructions: { type: String, trim: true, maxlength: 200, default: '' },
     cancelledAt: { type: Date, default: null },
-    deliveryOtp: { type: String, default: null }
+    deliveryOtp: { type: String, default: null },
+    statusHistory: [
+      {
+        previousStatus: String,
+        currentStatus: String,
+        timestamp: { type: Date, default: Date.now },
+        updatedBy: { type: String, default: 'System' },
+        role: { type: String, default: 'system' },
+        notes: { type: String, default: '' }
+      }
+    ]
   },
   { timestamps: true }
 );

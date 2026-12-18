@@ -2098,4 +2098,205 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     await Restaurant.deleteOne({ _id: restaurant._id });
     await User.deleteOne({ _id: ownerId });
   });
+
+  it('32. Master Platform: Root-only delete RBAC, Root Analytics, Templates, Auto-Tracking, Support, OTP, Notifications & Avatar', async () => {
+    const testIp = '198.51.100.99';
+    const SupportTicket = require('./models/SupportTicket');
+    const Notification = require('./models/Notification');
+    const AuditLog = require('./models/AuditLog');
+
+    // 1. Create a Normal Admin (isRootAdmin: false) and log in
+    const normEmail = `norm.rbac.${Date.now()}@example.com`;
+    const createNormRes = await fetch(`${BASE_URL}/api/admin/admins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ name: 'Norm RBAC Admin', email: normEmail, phone: '+91 9844455566', password: strongPassword })
+    });
+    assert.equal(createNormRes.status, 201);
+    const { admin: normAdmin } = await createNormRes.json();
+
+    const normLoginRes = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: normEmail, password: strongPassword })
+    });
+    assert.equal(normLoginRes.status, 200);
+    const { token: normToken } = await normLoginRes.json();
+
+    // 2. Root Admin creates a kitchen from a pre-built template
+    const tplRes = await fetch(`${BASE_URL}/api/root/restaurant-templates`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(tplRes.status, 200);
+    const tpls = await tplRes.json();
+    assert.ok(tpls.length >= 10);
+
+    const createTplKitchenRes = await fetch(`${BASE_URL}/api/root/kitchens`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ name: 'Template Pizza Palace', templateId: 'pizza', location: 'Sector 62' })
+    });
+    assert.equal(createTplKitchenRes.status, 201);
+    const tplKitchen = await createTplKitchenRes.json();
+    assert.ok(tplKitchen.menu.length >= 2);
+
+    // 3. Normal Admin CANNOT permanently delete restaurant, user, order, or access root analytics/audit
+    const normDelRest = await fetch(`${BASE_URL}/api/admin/restaurants/${tplKitchen._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(normDelRest.status, 403);
+
+    const normRootAnalytics = await fetch(`${BASE_URL}/api/root/analytics`, {
+      headers: { Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(normRootAnalytics.status, 403);
+
+    // 4. Root Admin CAN view real analytics, paginated records, and audit logs
+    const rootAnalyticsRes = await fetch(`${BASE_URL}/api/root/analytics`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootAnalyticsRes.status, 200);
+    const rootAnalytics = await rootAnalyticsRes.json();
+    assert.ok(rootAnalytics.overview.totalKitchens >= 1);
+    assert.ok(Array.isArray(rootAnalytics.charts.userDistribution));
+
+    const recordsRes = await fetch(`${BASE_URL}/api/root/records?entity=restaurants&page=1`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(recordsRes.status, 200);
+
+    // 5. Customer places an order and retrieves automatic live tracking without any manual order code
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: tplKitchen._id,
+        items: [{ menuItemId: tplKitchen.menu[0]._id, qty: 1 }],
+        customerName: 'Auto Track Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'B-12, Sector 62',
+        paymentMethod: 'COD'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const placedOrder = await orderRes.json();
+
+    const autoTrackRes = await fetch(`${BASE_URL}/api/orders/my/active-tracking`, {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(autoTrackRes.status, 200);
+    const autoTracked = await autoTrackRes.json();
+    assert.equal(autoTracked.orderCode, placedOrder.orderCode);
+    assert.ok(Array.isArray(autoTracked.statusHistory) && autoTracked.statusHistory.length >= 1);
+
+    // 6. Customer raises a Support Ticket; Admin updates it -> persistent notification -> read-all resets to 0
+    const ticketRes = await fetch(`${BASE_URL}/api/support/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        category: 'Late Delivery',
+        subject: 'Order delayed by 15 mins',
+        description: 'Rider has not picked up yet',
+        orderCode: placedOrder.orderCode
+      })
+    });
+    assert.equal(ticketRes.status, 201);
+    const ticket = await ticketRes.json();
+
+    const updTicketRes = await fetch(`${BASE_URL}/api/admin/support/tickets/${ticket._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ status: 'IN_PROGRESS' })
+    });
+    assert.equal(updTicketRes.status, 200);
+
+    const notifsBeforeRes = await fetch(`${BASE_URL}/api/notifications/my`, {
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(notifsBeforeRes.status, 200);
+    const notifsBefore = await notifsBeforeRes.json();
+    assert.ok(notifsBefore.unreadCount >= 1);
+
+    const readAllRes = await fetch(`${BASE_URL}/api/notifications/read-all`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(readAllRes.status, 200);
+    const readAllData = await readAllRes.json();
+    assert.equal(readAllData.unreadCount, 0);
+
+    // 7. OTP Send & Verify
+    const otpEmail = `otp.user.${Date.now()}@example.com`;
+    const otpSendRes = await fetch(`${BASE_URL}/api/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: otpEmail, phone: '+91 9899900011', purpose: 'register' })
+    });
+    assert.equal(otpSendRes.status, 200);
+    const otpSendData = await otpSendRes.json();
+    assert.ok(otpSendData.devOtpPreview?.emailOtp);
+
+    const otpVerifyRes = await fetch(`${BASE_URL}/api/auth/otp/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        email: otpEmail,
+        emailOtp: otpSendData.devOtpPreview.emailOtp,
+        phoneOtp: otpSendData.devOtpPreview.phoneOtp,
+        purpose: 'register'
+      })
+    });
+    assert.equal(otpVerifyRes.status, 200);
+    const otpVerifyData = await otpVerifyRes.json();
+    assert.equal(otpVerifyData.verified, true);
+
+    // 8. Profile Avatar Upload & Remove
+    const tinyPngBase64 = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    const avatarRes = await fetch(`${BASE_URL}/api/user/avatar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ imageData: tinyPngBase64 })
+    });
+    assert.equal(avatarRes.status, 200);
+    const avatarData = await avatarRes.json();
+    assert.ok(avatarData.avatar.startsWith('/uploads/avatars/'));
+
+    const delAvatarRes = await fetch(`${BASE_URL}/api/user/avatar`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(delAvatarRes.status, 200);
+
+    // 9. Root Admin permanently deletes order, restaurant, and normal admin, leaving Audit Logs
+    const rootDelOrder = await fetch(`${BASE_URL}/api/admin/orders/${placedOrder._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootDelOrder.status, 200);
+
+    const rootDelRest = await fetch(`${BASE_URL}/api/admin/restaurants/${tplKitchen._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootDelRest.status, 200);
+
+    const rootDelUser = await fetch(`${BASE_URL}/api/admin/users/${normAdmin._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootDelUser.status, 200);
+
+    const auditRes = await fetch(`${BASE_URL}/api/admin/audit-logs`, {
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(auditRes.status, 200);
+    const audits = await auditRes.json();
+    assert.ok(audits.some((a) => a.action === 'ROOT_DELETE_ORDER'));
+
+    // Cleanup tickets/notifications/audit from test
+    await SupportTicket.deleteOne({ _id: ticket._id });
+    await Notification.deleteMany({ orderCode: placedOrder.orderCode });
+    await AuditLog.deleteMany({ targetId: { $in: [String(placedOrder._id), String(tplKitchen._id), String(normAdmin._id), String(ticket._id)] } });
+  });
 });
