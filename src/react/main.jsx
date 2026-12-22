@@ -1670,6 +1670,21 @@ function App() {
     });
   }
 
+  function deleteAdminOrder(order) {
+    setConfirmDeleteModal({
+      title: `Permanently Delete Order ${order.orderCode}?`,
+      message: "Are you sure you want to delete this record? This action may permanently remove associated data and cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/orders/${order._id}`, { method: "DELETE" });
+        setAdminOrders((current) =>
+          current.filter((item) => String(item._id) !== String(order._id))
+        );
+        setNotice(res.message || `Order ${order.orderCode} permanently deleted`);
+      },
+    });
+  }
+
   async function approvePartner(partnerId) {
     try {
       await api(`/api/admin/delivery-partners/${partnerId}/approve`, { method: "PATCH" });
@@ -2339,6 +2354,7 @@ function App() {
         deleteRestaurant={deleteRestaurant}
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
         cancelAdminOrder={cancelAdminOrder}
+        deleteAdminOrder={deleteAdminOrder}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
         openRootMasterSuite={() => {

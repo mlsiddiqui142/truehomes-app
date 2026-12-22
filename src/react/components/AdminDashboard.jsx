@@ -88,6 +88,7 @@ export default function AdminDashboard({
   deleteRestaurant,
   sendOrderToPartnerQueue,
   cancelAdminOrder,
+  deleteAdminOrder,
   LiveDeliveryMap,
   api,
   openRootMasterSuite,
@@ -800,6 +801,16 @@ export default function AdminDashboard({
                         onClick={() => cancelAdminOrder(order)}
                       >
                         ✕ Cancel Order
+                      </button>
+                    )}
+                    {user?.isRootAdmin && deleteAdminOrder && (
+                      <button
+                        type="button"
+                        className="ghost-btn"
+                        style={{ color: "#991b1b", borderColor: "#fca5a5", background: "#fef2f2", fontSize: 12, padding: "6px 12px" }}
+                        onClick={() => deleteAdminOrder(order)}
+                      >
+                        🗑️ Delete Order
                       </button>
                     )}
                   </div>
