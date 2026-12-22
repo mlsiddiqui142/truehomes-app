@@ -2247,6 +2247,8 @@ function App() {
         setAuthAdminType={setAuthAdminType}
         rootAdminRegistered={rootAdminRegistered}
         login={login}
+        api={api}
+        setNotice={setNotice}
       />
 
       <AdminDashboard

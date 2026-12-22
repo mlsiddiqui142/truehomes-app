@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 export default function AuthModal({
   authOpen,
@@ -13,8 +13,62 @@ export default function AuthModal({
   setAuthAdminType,
   rootAdminRegistered,
   login,
+  api,
+  setNotice,
 }) {
+  const [emailVal, setEmailVal] = useState("");
+  const [phoneVal, setPhoneVal] = useState("");
+  const [emailOtp, setEmailOtp] = useState("");
+  const [phoneOtp, setPhoneOtp] = useState("");
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpVerified, setOtpVerified] = useState(false);
+  const [otpBusy, setOtpBusy] = useState(false);
+
   if (!authOpen) return null;
+
+  async function sendRegistrationOtp() {
+    if (!api || !emailVal) {
+      setNotice?.("Enter your email address first to receive OTP");
+      return;
+    }
+    setOtpBusy(true);
+    try {
+      const res = await api("/api/auth/otp/send", {
+        method: "POST",
+        body: JSON.stringify({ email: emailVal, phone: phoneVal, purpose: "register" }),
+      });
+      setOtpSent(true);
+      setOtpVerified(false);
+      if (res.devOtpPreview?.emailOtp) {
+        setEmailOtp(res.devOtpPreview.emailOtp);
+        setPhoneOtp(res.devOtpPreview.phoneOtp || "");
+        setNotice?.(`OTP sent! (Preview: Email ${res.devOtpPreview.emailOtp})`);
+      } else {
+        setNotice?.(res.message || "OTP sent to your email and mobile");
+      }
+    } catch (err) {
+      setNotice?.(err.message || "Failed to send OTP");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
+
+  async function verifyRegistrationOtp() {
+    if (!api || !emailVal || !emailOtp) return;
+    setOtpBusy(true);
+    try {
+      const res = await api("/api/auth/otp/verify", {
+        method: "POST",
+        body: JSON.stringify({ email: emailVal, emailOtp, phoneOtp, purpose: "register" }),
+      });
+      setOtpVerified(Boolean(res.verified));
+      setNotice?.(res.message || "OTP verified!");
+    } catch (err) {
+      setNotice?.(err.message || "Invalid OTP");
+    } finally {
+      setOtpBusy(false);
+    }
+  }
 
   return (
     <div className="modal-backdrop" onMouseDown={() => setAuthOpen(false)}>
@@ -146,7 +200,7 @@ export default function AuthModal({
         {authMode === "register" && (
           <>
             <label>Name<input name="name" minLength="2" maxLength="60" required /></label>
-            <label>Phone<input name="phone" minLength="10" maxLength="15" required /></label>
+            <label>Phone<input name="phone" minLength="10" maxLength="15" value={phoneVal} onChange={(e) => setPhoneVal(e.target.value)} required /></label>
             {authRole === "customer" && authCategory === "non_admin" && (
               <label>Referral Code (Optional)<input name="referralCode" placeholder="e.g. THA1B2" maxLength="12" /></label>
             )}
@@ -164,8 +218,51 @@ export default function AuthModal({
           </>
         )}
 
-        <label>Email<input name="email" type="email" required /></label>
+        <label>Email<input name="email" type="email" value={emailVal} onChange={(e) => { setEmailVal(e.target.value); setOtpVerified(false); }} required /></label>
         <label>Password<input name="password" type="password" minLength="8" required /></label>
+        {authMode === "register" && !(authCategory === "admin" && authAdminType === "root") && api && (
+          <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "10px 12px", marginBottom: 10 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <span style={{ fontSize: 12, fontWeight: 700, color: otpVerified ? "#16a34a" : "#334155" }}>
+                {otpVerified ? "✅ Email & Mobile OTP Verified" : "🔐 Verify Email & Mobile OTP"}
+              </span>
+              <button
+                type="button"
+                className="ghost-btn"
+                disabled={otpBusy}
+                onClick={sendRegistrationOtp}
+                style={{ padding: "4px 10px", fontSize: 11 }}
+              >
+                {otpSent ? "Resend OTP" : "Send OTP"}
+              </button>
+            </div>
+            {otpSent && !otpVerified && (
+              <div style={{ display: "flex", gap: 6, marginTop: 8, flexWrap: "wrap" }}>
+                <input
+                  placeholder="Email OTP"
+                  value={emailOtp}
+                  onChange={(e) => setEmailOtp(e.target.value)}
+                  style={{ flex: 1, minWidth: 90, padding: "6px 8px", fontSize: 12 }}
+                />
+                <input
+                  placeholder="Mobile OTP"
+                  value={phoneOtp}
+                  onChange={(e) => setPhoneOtp(e.target.value)}
+                  style={{ flex: 1, minWidth: 90, padding: "6px 8px", fontSize: 12 }}
+                />
+                <button
+                  type="button"
+                  className="partner-action"
+                  disabled={otpBusy}
+                  onClick={verifyRegistrationOtp}
+                  style={{ padding: "6px 10px", fontSize: 12 }}
+                >
+                  Verify
+                </button>
+              </div>
+            )}
+          </div>
+        )}
         {authCategory === "admin" && authAdminType === "root" && (
           <label>
             Root Admin Hash Password *

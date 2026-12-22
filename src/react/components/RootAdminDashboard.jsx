@@ -74,6 +74,27 @@ export default function RootAdminDashboard({
 
   if (!rootOpen || !user?.isRootAdmin) return null;
 
+  function exportRecordsCsv() {
+    const items = records.items || [];
+    if (!items.length) {
+      setNotice("No records to export");
+      return;
+    }
+    const keys = Array.from(new Set(items.flatMap((it) => Object.keys(it)))).filter(
+      (k) => !["passwordHash", "menu", "__v"].includes(k)
+    );
+    const esc = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = [keys.join(","), ...items.map((it) => keys.map((k) => esc(typeof it[k] === "object" ? JSON.stringify(it[k]) : it[k])).join(","))];
+    const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `truehomes-${section}-page${recordPage}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setNotice(`Exported ${items.length} ${section} records to CSV`);
+  }
+
   function confirmRootDelete(label, endpoint, onDone) {
     setConfirmDeleteModal({
       title: `Permanently Delete ${label}?`,
@@ -316,6 +337,9 @@ export default function RootAdminDashboard({
                     style={{ flex: 1, minWidth: 180, padding: "8px 12px", borderRadius: 10, border: "1px solid #cbd5e1" }}
                   />
                   <span className="muted" style={{ fontSize: 12 }}>Total: {records.total}</span>
+                  <button type="button" className="ghost-btn" style={{ padding: "6px 10px", fontSize: 12 }} onClick={exportRecordsCsv}>
+                    📥 Export CSV
+                  </button>
                 </div>
 
                 <div className="admin-order-list" style={{ maxHeight: 380, overflowY: "auto" }}>
