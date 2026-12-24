@@ -2296,6 +2296,8 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
       headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
     });
     assert.equal(delAvatarRes.status, 200);
+    const uploadedAvatarPath = require('path').join(__dirname, 'public', avatarData.avatar);
+    if (require('fs').existsSync(uploadedAvatarPath)) require('fs').unlinkSync(uploadedAvatarPath);
 
     // 9. Normal Admin CANNOT cancel live order via Root Admin route; Root Admin CAN cancel it
     const normCancelOrder = await fetch(`${BASE_URL}/api/admin/orders/${placedOrder._id}/cancel`, {
