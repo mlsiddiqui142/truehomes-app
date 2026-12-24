@@ -2,6 +2,8 @@ const express = require('express');
 const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
+const dns = require('dns').promises;
+const nodemailer = require('nodemailer');
 const mongoose = require('mongoose');
 
 const User = require('../models/User');
@@ -136,6 +138,66 @@ const RESTAURANT_TEMPLATES = [
 
 function hashOtp(otp) {
   return crypto.createHash('sha256').update(String(otp)).digest('hex');
+}
+
+function isValidStrictPhone(phone) {
+  const cleaned = String(phone || '').replace(/[\s()-]/g, '');
+  return /^(?:\+91)?[6-9]\d{9}$/.test(cleaned) || /^\+[1-9]\d{7,14}$/.test(cleaned);
+}
+
+async function hasValidEmailMx(email) {
+  const domain = String(email.split('@')[1] || '').toLowerCase();
+  if (!domain) return false;
+  if (process.env.NODE_ENV === 'test' && (domain === 'example.com' || domain === 'truehomes.test')) {
+    return true;
+  }
+  try {
+    const records = await Promise.race([
+      dns.resolveMx(domain),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('DNS timeout')), 3000))
+    ]);
+    return Array.isArray(records) && records.length > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
+async function dispatchEmailOtp(email, otp) {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) return false;
+  const transporter = nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT) || 587,
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
+  });
+  await transporter.sendMail({
+    from: process.env.SMTP_FROM || process.env.SMTP_USER,
+    to: email,
+    subject: 'TrueHomes Verification OTP',
+    text: `Your TrueHomes verification OTP is ${otp}. Valid for 5 minutes.`
+  });
+  return true;
+}
+
+async function dispatchSmsOtp(phone, otp) {
+  const sid = process.env.TWILIO_ACCOUNT_SID;
+  const token = process.env.TWILIO_AUTH_TOKEN;
+  const from = process.env.TWILIO_PHONE_NUMBER;
+  if (!sid || !token || !from || !phone) return false;
+  const cleaned = String(phone).replace(/[\s()-]/g, '');
+  const to = cleaned.startsWith('+') ? cleaned : `+91${cleaned}`;
+  const body = new URLSearchParams({
+    To: to,
+    From: from,
+    Body: `Your TrueHomes verification OTP is ${otp}. Valid for 5 minutes.`
+  });
+  const auth = Buffer.from(`${sid}:${token}`).toString('base64');
+  const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+    method: 'POST',
+    headers: { Authorization: `Basic ${auth}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body
+  });
+  return res.ok;
 }
 
 module.exports = function createPlatformRouter({
@@ -591,6 +653,12 @@ module.exports = function createPlatformRouter({
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
         return res.status(400).json({ error: 'Valid email address required' });
       }
+      if (!(await hasValidEmailMx(email))) {
+        return res.status(400).json({ error: 'Email domain cannot receive mail (no valid MX records found)' });
+      }
+      if (phone && !isValidStrictPhone(phone)) {
+        return res.status(400).json({ error: 'Enter a valid 10-digit mobile number or E.164 international number' });
+      }
       if (purpose === 'register') {
         const existingEmail = await User.findOne({ email }).select('_id').lean();
         if (existingEmail) return res.status(409).json({ error: 'Email is already registered' });
@@ -618,9 +686,19 @@ module.exports = function createPlatformRouter({
         resendAfter: new Date(Date.now() + 30 * 1000)
       });
 
-      const response = { message: 'OTP sent to email and mobile number', expiresInSeconds: 300 };
-      // Only expose OTP preview in non-production / test environments when SMTP/SMS provider is not configured
-      if (process.env.NODE_ENV !== 'production' || (!process.env.SMTP_HOST && !process.env.TWILIO_ACCOUNT_SID)) {
+      let emailSentLive = false;
+      let smsSentLive = false;
+      try { emailSentLive = await dispatchEmailOtp(email, emailOtp); } catch (_) {}
+      try { smsSentLive = await dispatchSmsOtp(phone, phoneOtp); } catch (_) {}
+
+      const response = {
+        message: 'OTP sent to email and mobile number',
+        expiresInSeconds: 300,
+        delivery: { email: emailSentLive ? 'smtp' : 'preview', sms: smsSentLive ? 'twilio' : 'preview' }
+      };
+      if (!emailSentLive && !smsSentLive && process.env.NODE_ENV !== 'production') {
+        response.devOtpPreview = { emailOtp, phoneOtp };
+      } else if (!emailSentLive && !smsSentLive && !process.env.SMTP_HOST && !process.env.TWILIO_ACCOUNT_SID) {
         response.devOtpPreview = { emailOtp, phoneOtp };
       }
       return res.json(response);

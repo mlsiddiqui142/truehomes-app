@@ -1805,7 +1805,7 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
       body: JSON.stringify({
         name: 'Self Onboard Chef',
         email: onboardEmail,
-        phone: '+91 9811122233',
+        phone: `+91 9${String(Date.now()).slice(-9)}`,
         password: strongPassword,
         role: 'kitchen_owner'
       })
@@ -2241,7 +2241,21 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     const readAllData = await readAllRes.json();
     assert.equal(readAllData.unreadCount, 0);
 
-    // 7. OTP Send & Verify
+    // 7. OTP Send & Verify (including MX domain rejection & strict mobile validation)
+    const badMxRes = await fetch(`${BASE_URL}/api/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: 'fake@nonexistent-domain-xyz-99999.invalid', phone: '+91 9899900011', purpose: 'register' })
+    });
+    assert.equal(badMxRes.status, 400);
+
+    const badPhoneRes = await fetch(`${BASE_URL}/api/auth/otp/send`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: `badphone.${Date.now()}@example.com`, phone: '12345', purpose: 'register' })
+    });
+    assert.equal(badPhoneRes.status, 400);
+
     const otpEmail = `otp.user.${Date.now()}@example.com`;
     const otpSendRes = await fetch(`${BASE_URL}/api/auth/otp/send`, {
       method: 'POST',

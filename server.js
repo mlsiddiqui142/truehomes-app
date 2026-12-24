@@ -89,6 +89,7 @@ const Chat = require('./models/Chat');
 const WalletTransaction = require('./models/WalletTransaction');
 const AuditLog = require('./models/AuditLog');
 const Notification = require('./models/Notification');
+const OtpRecord = require('./models/OtpRecord');
 const createPlatformRouter = require('./routes/platformRoutes');
 
 async function recordAudit(req, action, targetType = '', targetId = '', details = '') {
@@ -605,6 +606,12 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
     if (existingUser) {
       return res.status(409).json({ error: 'An account with this email already exists' });
     }
+    if (phone) {
+      const existingPhone = await User.findOne({ phone }).select('_id').lean();
+      if (existingPhone) {
+        return res.status(409).json({ error: 'An account with this mobile number already exists' });
+      }
+    }
 
     const isTestAdminEmail =
       process.env.NODE_ENV === 'test' &&
@@ -659,6 +666,14 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       if (referrer) referredBy = referrer._id;
     }
 
+    const verifiedOtpRecord = await OtpRecord.findOne({ email, purpose: 'register', verified: true }).select('_id').lean();
+    if ((process.env.NODE_ENV === 'production' || process.env.REQUIRE_OTP_ON_REGISTER === 'true') &&
+        !isRootAdmin &&
+        !isTestAdminEmail &&
+        !verifiedOtpRecord) {
+      return res.status(403).json({ error: 'Please verify your email and mobile OTP before creating an account' });
+    }
+
     const passwordHash = await bcrypt.hash(password, 12);
     const user = await User.create({
       name,
@@ -668,6 +683,7 @@ app.post('/api/auth/register', authLimiter, async (req, res) => {
       role: assignedRole,
       isRootAdmin,
       isApproved,
+      otpVerified: Boolean(verifiedOtpRecord || process.env.NODE_ENV !== 'production'),
       referralCode,
       referredBy
     });
