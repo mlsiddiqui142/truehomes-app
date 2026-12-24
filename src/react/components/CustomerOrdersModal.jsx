@@ -15,6 +15,8 @@ export default function CustomerOrdersModal({
   setDeliveryRating,
   setReviewComment,
   LiveDeliveryMap,
+  liveStreamStatus = "offline",
+  reconnectLiveStream,
 }) {
   const [orderSearch, setOrderSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -43,7 +45,18 @@ export default function CustomerOrdersModal({
             <h2>My orders</h2>
             <p className="muted">Live order and delivery partner updates</p>
           </div>
-          <button type="button" className="close" onClick={() => setCustomerOrdersOpen(false)}>×</button>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              className={`live-status-pill ${liveStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>{liveStreamStatus === "live" ? "Live updates" : liveStreamStatus === "connecting" ? "Connecting…" : liveStreamStatus === "reconnecting" ? "Reconnecting…" : "Offline"}</span>
+            </button>
+            <button type="button" className="close" onClick={() => setCustomerOrdersOpen(false)}>×</button>
+          </div>
         </div>
 
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 12, alignItems: "center" }}>

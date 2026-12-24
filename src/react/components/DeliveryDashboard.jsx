@@ -18,6 +18,8 @@ export default function DeliveryDashboard({
   claimDeliveryOrder,
   deliveryReviews,
   LiveDeliveryMap,
+  liveStreamStatus = "offline",
+  reconnectLiveStream,
 }) {
   const [riderFilter, setRiderFilter] = useState("ALL");
   if (!deliveryOpen || user?.role !== "delivery_partner") return null;
@@ -38,7 +40,16 @@ export default function DeliveryDashboard({
             <h2>Delivery partner</h2>
             <p className="muted">Claim an order to see its customer details.</p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`live-status-pill ${liveStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>{liveStreamStatus === "live" ? "Live updates" : liveStreamStatus === "connecting" ? "Connecting…" : liveStreamStatus === "reconnecting" ? "Reconnecting…" : "Offline"}</span>
+            </button>
             <button
               type="button"
               className={`duty-status-pill ${user?.isAvailable !== false ? "online" : "offline"}`}

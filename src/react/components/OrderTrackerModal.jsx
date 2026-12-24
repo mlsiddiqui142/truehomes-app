@@ -41,6 +41,9 @@ export default function OrderTrackerModal({
   setNotice,
   user,
   api,
+  liveStreamStatus = "offline",
+  reconnectLiveStream,
+  liveRefreshTick = 0,
 }) {
   const [autoOrder, setAutoOrder] = useState(null);
   const [autoLoading, setAutoLoading] = useState(false);
@@ -61,7 +64,7 @@ export default function OrderTrackerModal({
       active = false;
       clearInterval(timer);
     };
-  }, [trackerOpen, user?.id]);
+  }, [trackerOpen, user?.id, liveRefreshTick]);
 
   if (!trackerOpen) return null;
 
@@ -71,13 +74,28 @@ export default function OrderTrackerModal({
   return (
     <div className="modal-backdrop" onMouseDown={() => setTrackerOpen(false)}>
       <section className="modal" style={{ maxWidth: 540 }} onMouseDown={(e) => e.stopPropagation()}>
-        <button type="button" className="close" onClick={() => setTrackerOpen(false)}>×</button>
-        <h2>Live Order Tracker</h2>
-        <p className="muted">
-          {user
-            ? "Automatically tracking your latest order in real time"
-            : "Sign in for automatic tracking or enter your order code"}
-        </p>
+        <div className="admin-dashboard-heading" style={{ marginBottom: 8 }}>
+          <div>
+            <h2>Live Order Tracker</h2>
+            <p className="muted">
+              {user
+                ? "Automatically tracking your latest order in real time"
+                : "Sign in for automatic tracking or enter your order code"}
+            </p>
+          </div>
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <button
+              type="button"
+              className={`live-status-pill ${liveStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>{liveStreamStatus === "live" ? "Live updates" : liveStreamStatus === "connecting" ? "Connecting…" : liveStreamStatus === "reconnecting" ? "Reconnecting…" : "Offline"}</span>
+            </button>
+            <button type="button" className="close" onClick={() => setTrackerOpen(false)}>×</button>
+          </div>
+        </div>
 
         {!user && (
           <form onSubmit={lookupTrackOrder} style={{ display: "flex", gap: 8, margin: "14px 0" }}>

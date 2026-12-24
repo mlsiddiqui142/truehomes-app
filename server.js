@@ -6,10 +6,17 @@ const express = require('express');
 const mongoose = require('mongoose');
 
 const orderEvents = new EventEmitter();
-orderEvents.setMaxListeners(100);
+orderEvents.setMaxListeners(200);
 
 const chatEvents = new EventEmitter();
-chatEvents.setMaxListeners(100);
+chatEvents.setMaxListeners(200);
+
+const platformEvents = new EventEmitter();
+platformEvents.setMaxListeners(300);
+
+function broadcastPlatformEvent(type, payload = {}) {
+  platformEvents.emit('live', { type, ...payload, ts: Date.now() });
+}
 
 function formatPublicOrder(order) {
   const obj = typeof order.toObject === 'function' ? order.toObject() : { ...order };
@@ -21,11 +28,12 @@ function formatPublicOrder(order) {
   return obj;
 }
 
-function broadcastOrderUpdate(order) {
+function broadcastOrderUpdate(order, eventType = 'order_updated') {
   if (!order || !order.orderCode) return;
   const value = typeof order.toObject === 'function' ? order.toObject() : { ...order };
   orderEvents.emit(order.orderCode, value);
   orderEvents.emit('admin-orders', value);
+  broadcastPlatformEvent(eventType, { order: value });
   sendPushNotification(value).catch(() => { });
 }
 
@@ -111,7 +119,12 @@ async function recordAudit(req, action, targetType = '', targetId = '', details 
 async function pushPersistentNotification(userId, role, title, message, type = 'info', orderCode = '') {
   if (!userId) return;
   try {
-    await Notification.create({ userId, role, title, message, type, orderCode, read: false });
+    const created = await Notification.create({ userId, role, title, message, type, orderCode, read: false });
+    broadcastPlatformEvent('notification', {
+      userId: String(userId),
+      role,
+      notification: created
+    });
   } catch (_) { }
 }
 
@@ -1429,8 +1442,10 @@ app.get('/api/orders/:orderCode/stream', requireAuth, async (req, res) => {
     res.writeHead(200, {
       'Content-Type': 'text/event-stream',
       'Cache-Control': 'no-cache, no-transform',
-      Connection: 'keep-alive'
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no'
     });
+    res.flushHeaders?.();
 
     res.write(`data: ${JSON.stringify(order)}\n\n`);
 
@@ -1578,12 +1593,17 @@ app.get('/api/admin/orders/stream', requireAuth, requireAdmin, async (req, res) 
     if (ready) send({ type: 'order', order });
     else pendingUpdates.push(order);
   };
+  const onDeleted = (orderId) => {
+    if (ready) send({ type: 'order_deleted', orderId: String(orderId) });
+  };
   const cleanup = () => {
     clearInterval(ping);
     orderEvents.off('admin-orders', onUpdate);
+    orderEvents.off('admin-orders-deleted', onDeleted);
   };
 
   orderEvents.on('admin-orders', onUpdate);
+  orderEvents.on('admin-orders-deleted', onDeleted);
   res.once('close', cleanup);
 
   try {
@@ -1596,6 +1616,7 @@ app.get('/api/admin/orders/stream', requireAuth, requireAdmin, async (req, res) 
       Connection: 'keep-alive',
       'X-Accel-Buffering': 'no'
     });
+    res.flushHeaders?.();
     send({ type: 'snapshot', orders });
     ready = true;
     pendingUpdates.forEach((order) => send({ type: 'order', order }));
@@ -1795,6 +1816,7 @@ app.patch('/api/admin/delivery-partners/:id/approve', requireAuth, requireAdmin,
       { new: true }
     ).select('name email phone role isApproved');
     if (!partner) return res.status(404).json({ error: 'Delivery partner application not found' });
+    broadcastPlatformEvent('user_updated', { action: 'partner_approved', userId: String(partner._id) });
     return res.json(partner);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve delivery partner' });
@@ -1826,6 +1848,7 @@ app.patch('/api/admin/kitchen-owners/:id/approve', requireAuth, requireAdmin, as
       { new: true }
     ).select('name email phone role isApproved');
     if (!owner) return res.status(404).json({ error: 'Kitchen owner application not found' });
+    broadcastPlatformEvent('user_updated', { action: 'kitchen_owner_approved', userId: String(owner._id) });
     return res.json(owner);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve kitchen owner' });
@@ -1857,6 +1880,7 @@ app.patch('/api/admin/kitchens/:restaurantId/approve', requireAuth, requireAdmin
       { new: true }
     );
     if (!restaurant) return res.status(404).json({ error: 'Kitchen not found' });
+    broadcastPlatformEvent('restaurant_updated', { action: 'approved', restaurantId: String(restaurant._id) });
     return res.json({ message: `Kitchen "${restaurant.name}" approved and live!`, restaurant });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve kitchen' });
@@ -1914,6 +1938,7 @@ app.patch('/api/admin/users/:id/approve', requireAuth, requireAdmin, async (req,
     }
     targetUser.isApproved = true;
     await targetUser.save();
+    broadcastPlatformEvent('user_updated', { action: 'approved', userId: String(targetUser._id) });
     return res.json({ message: `${targetUser.name} (${targetUser.role}) has been approved`, user: targetUser });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve user' });
@@ -1933,6 +1958,7 @@ app.patch('/api/admin/users/:id/status', requireAuth, requireAdmin, async (req, 
     }
     targetUser.isAvailable = req.body.isAvailable !== undefined ? Boolean(req.body.isAvailable) : !targetUser.isAvailable;
     await targetUser.save();
+    broadcastPlatformEvent('user_updated', { action: 'status_toggled', userId: String(targetUser._id) });
     return res.json({ message: `Status updated for ${targetUser.name}`, user: targetUser });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update user status' });
@@ -1996,6 +2022,7 @@ app.post('/api/admin/admins', requireAuth, requireRootAdmin, async (req, res) =>
       isRootAdmin: false,
       isApproved: true
     });
+    broadcastPlatformEvent('user_updated', { action: 'admin_created', userId: String(newAdmin._id) });
     return res.status(201).json({ message: 'Administrator created successfully by Root Admin', admin: newAdmin });
   } catch (err) {
     return res.status(500).json({ error: err.message || 'Failed to create administrator' });
@@ -2014,6 +2041,7 @@ app.patch('/api/admin/admins/:id/approve', requireAuth, requireRootAdmin, async 
     }
     adminUser.isApproved = true;
     await adminUser.save();
+    broadcastPlatformEvent('user_updated', { action: 'admin_approved', userId: String(adminUser._id) });
     return res.json({ message: `${adminUser.name} has been approved as Administrator by Root Admin`, admin: adminUser });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve administrator' });
@@ -2036,6 +2064,7 @@ app.patch('/api/admin/admins/:id/revoke', requireAuth, requireRootAdmin, async (
     adminUser.role = 'customer';
     adminUser.isApproved = true;
     await adminUser.save();
+    broadcastPlatformEvent('user_updated', { action: 'admin_revoked', userId: String(adminUser._id) });
     return res.json({ message: `${adminUser.name} admin privileges revoked`, user: adminUser });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to revoke administrator' });
@@ -2330,6 +2359,7 @@ app.post('/api/admin/restaurants', requireAuth, requireAdmin, async (req, res) =
       menu: []
     });
 
+    broadcastPlatformEvent('restaurant_updated', { action: 'created', restaurantId: String(restaurant._id) });
     return res.status(201).json(restaurant);
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Failed to add restaurant' });
@@ -2345,6 +2375,7 @@ app.delete('/api/admin/restaurants/:id', requireAuth, requireRootAdmin, async (r
     const deleted = await Restaurant.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Restaurant not found' });
     await recordAudit(req, 'ROOT_DELETE_RESTAURANT', 'Restaurant', deleted._id, `Deleted "${deleted.name}"`);
+    broadcastPlatformEvent('restaurant_updated', { action: 'deleted', restaurantId: String(deleted._id) });
     return res.json({ message: `Restaurant "${deleted.name}" deleted`, restaurantId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete restaurant' });
@@ -2374,6 +2405,7 @@ app.delete('/api/admin/users/:id', requireAuth, requireRootAdmin, async (req, re
     ]);
 
     await recordAudit(req, 'ROOT_DELETE_USER', 'User', deleted._id, `Deleted ${deleted.email} (${deleted.role}) and all related data`);
+    broadcastPlatformEvent('user_updated', { action: 'deleted', userId: String(deleted._id) });
     return res.json({ message: `User ${deleted.email} and all related data permanently deleted`, userId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete user' });
@@ -2393,6 +2425,7 @@ app.delete('/api/admin/restaurants/:id/menu/:dishId', requireAuth, requireRootAd
     const [removed] = restaurant.menu.splice(idx, 1);
     await restaurant.save();
     await recordAudit(req, 'ROOT_DELETE_MENU_ITEM', 'Restaurant', restaurant._id, `Deleted dish "${removed.name}" from "${restaurant.name}"`);
+    broadcastPlatformEvent('restaurant_updated', { action: 'menu_updated', restaurantId: String(restaurant._id) });
     return res.json({ message: `Dish "${removed.name}" deleted`, menu: restaurant.menu });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete menu item' });
@@ -2423,6 +2456,14 @@ app.delete('/api/admin/orders/:id', requireAuth, requireRootAdmin, async (req, r
     const deleted = await Order.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'Order not found' });
     await recordAudit(req, 'ROOT_DELETE_ORDER', 'Order', deleted._id, `Deleted order ${deleted.orderCode}`);
+    orderEvents.emit('admin-orders-deleted', String(deleted._id));
+    broadcastPlatformEvent('order_deleted', {
+      orderId: String(deleted._id),
+      orderCode: deleted.orderCode,
+      userId: deleted.userId ? String(deleted.userId) : null,
+      restaurantId: deleted.restaurantId ? String(deleted.restaurantId) : null,
+      assignedPartnerId: deleted.assignedPartnerId ? String(deleted.assignedPartnerId) : null
+    });
     return res.json({ message: `Order ${deleted.orderCode} permanently deleted`, orderId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete order' });
@@ -2455,6 +2496,7 @@ app.post('/api/admin/restaurants/:id/menu', requireAuth, requireAdmin, async (re
     });
 
     await restaurant.save();
+    broadcastPlatformEvent('restaurant_updated', { action: 'created', restaurantId: String(restaurant._id) });
     return res.status(201).json(restaurant);
   } catch (err) {
     return res.status(400).json({ error: err.message || 'Failed to add menu item' });
@@ -2895,6 +2937,7 @@ app.delete('/api/kitchen/my/menu/:dishId', requireAuth, requireKitchenOwner, asy
     if (dishIndex === -1) return res.status(404).json({ error: 'Dish not found' });
     const [removed] = restaurant.menu.splice(dishIndex, 1);
     await restaurant.save();
+    broadcastPlatformEvent('restaurant_updated', { action: 'menu_updated', restaurantId: String(restaurant._id) });
     return res.json({ message: `Dish "${removed.name}" deleted`, menu: restaurant.menu });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete dish' });
@@ -2925,6 +2968,7 @@ app.patch('/api/kitchen/my/settings', requireAuth, requireKitchenOwner, async (r
       restaurant.image = sanitizeImageUrl(req.body.image);
     }
     await restaurant.save();
+    broadcastPlatformEvent('restaurant_updated', { action: 'settings_updated', restaurantId: String(restaurant._id) });
     return res.json({ message: 'Kitchen settings updated!', restaurant });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update kitchen settings' });
@@ -2965,6 +3009,7 @@ app.patch('/api/kitchen/my/toggle', requireAuth, requireKitchenOwner, async (req
 
     restaurant.isOpen = req.body.isOpen !== undefined ? Boolean(req.body.isOpen) : !restaurant.isOpen;
     await restaurant.save();
+    broadcastPlatformEvent('restaurant_updated', { action: 'toggled', restaurantId: String(restaurant._id) });
     return res.json({ id: restaurant._id, name: restaurant.name, isOpen: restaurant.isOpen });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to toggle kitchen status' });
@@ -2987,6 +3032,7 @@ app.patch('/api/kitchen/my/menu/:itemId/toggle', requireAuth, requireKitchenOwne
 
     item.isAvailable = req.body.isAvailable !== undefined ? Boolean(req.body.isAvailable) : !item.isAvailable;
     await restaurant.save();
+    broadcastPlatformEvent('restaurant_updated', { action: 'menu_toggled', restaurantId: String(restaurant._id) });
     return res.json(item);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to toggle dish availability' });
@@ -3288,13 +3334,132 @@ app.post('/api/user/push-subscribe', requireAuth, async (req, res) => {
   }
 });
 
+// GET /api/live/stream — Universal real-time SSE stream for ALL roles (Admin, Root Admin, Kitchen Owner, Delivery Partner, Customer, Guest)
+app.get('/api/live/stream', optionalAuth, async (req, res) => {
+  if (!req.user && req.query.token) {
+    try {
+      const payload = jwt.verify(String(req.query.token), process.env.JWT_SECRET, { algorithms: ['HS256'] });
+      req.user = { id: payload.sub, role: payload.role, name: payload.name, isRootAdmin: Boolean(payload.isRootAdmin) };
+    } catch (_) { }
+  }
+
+  let ping;
+  let ownerKitchenIds = [];
+  const refreshOwnerKitchens = async () => {
+    if (req.user?.role === 'kitchen_owner') {
+      try {
+        const kitchens = await Restaurant.find({ ownerId: req.user.id }).select('_id').lean();
+        ownerKitchenIds = kitchens.map((k) => String(k._id));
+      } catch (_) { }
+    }
+  };
+
+  await refreshOwnerKitchens();
+
+  res.writeHead(200, {
+    'Content-Type': 'text/event-stream',
+    'Cache-Control': 'no-cache, no-transform',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no'
+  });
+  res.flushHeaders?.();
+
+  const send = (payload) => {
+    if (!res.destroyed) {
+      res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    }
+  };
+
+  send({
+    type: 'connected',
+    role: req.user?.role || 'guest',
+    isRootAdmin: Boolean(req.user?.isRootAdmin),
+    userId: req.user?.id || null
+  });
+
+  const onLive = async (evt) => {
+    if (!evt || res.destroyed) return;
+    const role = req.user?.role || 'guest';
+    const userId = req.user?.id ? String(req.user.id) : '';
+
+    if (evt.type === 'restaurant_updated') {
+      if (role === 'kitchen_owner') await refreshOwnerKitchens();
+      return send(evt);
+    }
+
+    if (evt.type === 'order_created' || evt.type === 'order_updated') {
+      const order = evt.order;
+      if (!order) return;
+      if (role === 'admin') {
+        return send(evt);
+      }
+      if (role === 'customer' && order.userId && String(order.userId) === userId) {
+        return send(evt);
+      }
+      if (role === 'kitchen_owner' && ownerKitchenIds.includes(String(order.restaurantId || ''))) {
+        return send(evt);
+      }
+      if (role === 'delivery_partner') {
+        if (order.status === 'PREPARING' && !order.assignedPartnerId) {
+          const { customerName, customerPhone, deliveryAddress, userId: _uid, ...safeSummary } = order;
+          return send({ ...evt, order: safeSummary, deliveryScope: 'open' });
+        }
+        if (String(order.assignedPartnerId || '') === userId) {
+          return send({ ...evt, deliveryScope: 'assigned' });
+        }
+      }
+      return;
+    }
+
+    if (evt.type === 'order_deleted') {
+      if (role === 'admin') return send(evt);
+      if (role === 'customer' && evt.userId && String(evt.userId) === userId) return send(evt);
+      if (role === 'kitchen_owner' && evt.restaurantId && ownerKitchenIds.includes(String(evt.restaurantId))) return send(evt);
+      if (role === 'delivery_partner' && (!evt.assignedPartnerId || String(evt.assignedPartnerId) === userId)) return send(evt);
+      return;
+    }
+
+    if (evt.type === 'user_updated') {
+      if (role === 'admin' || (userId && String(evt.userId || '') === userId)) {
+        return send(evt);
+      }
+      return;
+    }
+
+    if (evt.type === 'support_updated') {
+      if (role === 'admin' || (userId && String(evt.userId || '') === userId)) {
+        return send(evt);
+      }
+      return;
+    }
+
+    if (evt.type === 'notification') {
+      if (userId && String(evt.userId || '') === userId) {
+        return send(evt);
+      }
+    }
+  };
+
+  platformEvents.on('live', onLive);
+  ping = setInterval(() => {
+    if (!res.destroyed) res.write(': ping\n\n');
+  }, 20000);
+
+  req.on('close', () => {
+    clearInterval(ping);
+    platformEvents.off('live', onLive);
+  });
+});
+
 app.use('/api', createPlatformRouter({
   requireAuth,
   requireAdmin,
   requireRootAdmin,
   recordAudit,
   pushPersistentNotification,
-  sanitizeImageUrl
+  sanitizeImageUrl,
+  broadcastPlatformEvent,
+  broadcastOrderUpdate
 }));
 
 app.use((req, res) => {

@@ -93,6 +93,7 @@ export default function AdminDashboard({
   LiveDeliveryMap,
   api,
   openRootMasterSuite,
+  reconnectLiveStream,
 }) {
   if (!adminOpen) return null;
 
@@ -119,17 +120,25 @@ export default function AdminDashboard({
                 👑 Root Master Analytics
               </button>
             )}
-            <span className={`admin-stream-status ${adminStreamStatus}`}>
-              {adminStreamStatus === "live"
-                ? "Live updates"
-                : adminStreamStatus === "connecting"
-                  ? "Connecting…"
-                  : adminStreamStatus === "reconnecting"
-                    ? "Reconnecting…"
-                    : adminStreamStatus === "error"
-                      ? "Connection error"
-                      : "Offline"}
-            </span>
+            <button
+              type="button"
+              className={`live-status-pill ${adminStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>
+                {adminStreamStatus === "live"
+                  ? "Live updates"
+                  : adminStreamStatus === "connecting"
+                    ? "Connecting…"
+                    : adminStreamStatus === "reconnecting"
+                      ? "Reconnecting…"
+                      : adminStreamStatus === "error"
+                        ? "Connection error"
+                        : "Offline"}
+              </span>
+            </button>
             <button type="button" className="close" onClick={() => setAdminOpen(false)}>×</button>
           </div>
         </div>

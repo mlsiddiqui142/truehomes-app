@@ -189,6 +189,9 @@ function App() {
   const [adminOrders, setAdminOrders] = useState([]);
   const [adminStreamStatus, setAdminStreamStatus] = useState("offline");
   const [adminStreamError, setAdminStreamError] = useState("");
+  const [liveStreamStatus, setLiveStreamStatus] = useState("connecting");
+  const [liveReconnectKey, setLiveReconnectKey] = useState(0);
+  const [liveRefreshTick, setLiveRefreshTick] = useState(0);
   const [notice, setNotice] = useState("");
   const [rootMasterOpen, setRootMasterOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -722,11 +725,205 @@ function App() {
     }
   }, []);
 
+  function reconnectLiveStream() {
+    setLiveStreamStatus("connecting");
+    setLiveReconnectKey((k) => k + 1);
+    setLiveRefreshTick((t) => t + 1);
+    api(`/api/restaurants?search=${encodeURIComponent(search)}`).then(setRestaurants).catch(() => {});
+    if (user?.role === "admin") {
+      api("/api/admin/users").then(setAdminUsersList).catch(() => {});
+      api("/api/admin/delivery-partners/pending").then(setPartnerApplications).catch(() => {});
+      api("/api/admin/kitchen-owners/pending").then(setPendingKitchenOwners).catch(() => {});
+      api("/api/admin/kitchens/pending").then(setPendingKitchens).catch(() => {});
+    } else if (user?.role === "kitchen_owner") {
+      api("/api/kitchen/my").then(setMyKitchen).catch(() => {});
+      api("/api/kitchen/my/orders").then(setKitchenOrders).catch(() => {});
+    } else if (user?.role === "delivery_partner") {
+      api("/api/delivery/orders").then(setPartnerOrders).catch(() => {});
+    } else if (user?.role === "customer") {
+      api("/api/orders/my").then(setCustomerOrders).catch(() => {});
+    }
+    if (user) {
+      api("/api/notifications/my")
+        .then((d) => {
+          if (Array.isArray(d?.notifications)) {
+            setNotificationsList(
+              d.notifications.map((n) => ({
+                id: n._id || `${Date.now()}`,
+                title: n.title,
+                message: n.message,
+                read: Boolean(n.read),
+                time: n.createdAt ? new Date(n.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""
+              }))
+            );
+          }
+        })
+        .catch(() => {});
+    }
+  }
+
+  // Universal Live Updates SSE stream for ALL users (Admin, Root Admin, Kitchen Owner, Delivery Partner, Customer & Guest)
+  useEffect(() => {
+    const controller = new AbortController();
+    let retryTimer;
+    let hasConnected = false;
+
+    async function connectUniversalLiveStream() {
+      while (!controller.signal.aborted) {
+        setLiveStreamStatus(hasConnected ? "reconnecting" : "connecting");
+        try {
+          const token = localStorage.getItem("truehomes_token");
+          const headers = token ? { Authorization: `Bearer ${token}` } : {};
+          const response = await fetch("/api/live/stream", {
+            headers,
+            credentials: "include",
+            signal: controller.signal,
+          });
+          if (!response.ok || !response.body) {
+            throw new Error("Live stream unavailable");
+          }
+
+          hasConnected = true;
+          setLiveStreamStatus("live");
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+          let buffer = "";
+
+          while (!controller.signal.aborted) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+            const frames = buffer.split(/\r?\n\r?\n/);
+            buffer = frames.pop() || "";
+
+            for (const frame of frames) {
+              const data = frame
+                .split(/\r?\n/)
+                .filter((line) => line.startsWith("data:"))
+                .map((line) => line.slice(5).trim())
+                .join("\n");
+              if (!data) continue;
+
+              let evt;
+              try {
+                evt = JSON.parse(data);
+              } catch (_) {
+                continue;
+              }
+
+              if (evt.type === "restaurant_updated") {
+                setLiveRefreshTick((t) => t + 1);
+                api("/api/restaurants")
+                  .then((list) => {
+                    if (Array.isArray(list)) {
+                      setRestaurants(list);
+                      setActiveMenuRestaurant((prev) =>
+                        prev ? list.find((r) => String(r._id) === String(prev._id)) || prev : prev
+                      );
+                    }
+                  })
+                  .catch(() => {});
+                if (user?.role === "kitchen_owner") {
+                  api("/api/kitchen/my").then(setMyKitchen).catch(() => {});
+                }
+                if (user?.role === "admin") {
+                  api("/api/admin/kitchens/pending").then(setPendingKitchens).catch(() => {});
+                }
+              } else if (evt.type === "order_created" || evt.type === "order_updated") {
+                const ord = evt.order;
+                if (!ord?._id) continue;
+                setLiveRefreshTick((t) => t + 1);
+
+                if (user?.role === "admin") {
+                  setAdminOrders((curr) => {
+                    const idx = curr.findIndex((o) => String(o._id) === String(ord._id));
+                    const next = idx >= 0 ? curr.map((o, i) => (i === idx ? ord : o)) : [ord, ...curr];
+                    return next.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
+                  });
+                } else if (user?.role === "customer") {
+                  setCustomerOrders((curr) => {
+                    const idx = curr.findIndex((o) => String(o._id) === String(ord._id));
+                    if (idx >= 0 && curr[idx].status !== ord.status) {
+                      setNotice(`Order #${ord.orderCode} is now ${String(ord.status).replace(/_/g, " ")}`);
+                      pushNotification(`Order #${ord.orderCode}`, `Status: ${String(ord.status).replace(/_/g, " ")}`);
+                    }
+                    return idx >= 0 ? curr.map((o, i) => (i === idx ? ord : o)) : [ord, ...curr];
+                  });
+                  setTrackedOrder((prev) =>
+                    prev && String(prev._id) === String(ord._id) ? ord : prev
+                  );
+                } else if (user?.role === "delivery_partner") {
+                  setPartnerOrders((curr) => {
+                    const idx = curr.findIndex((o) => String(o._id) === String(ord._id));
+                    return idx >= 0 ? curr.map((o, i) => (i === idx ? ord : o)) : [ord, ...curr];
+                  });
+                }
+              } else if (evt.type === "order_deleted" && evt.orderId) {
+                setLiveRefreshTick((t) => t + 1);
+                setAdminOrders((curr) => curr.filter((o) => String(o._id) !== String(evt.orderId)));
+                setKitchenOrders((curr) => curr.filter((o) => String(o._id) !== String(evt.orderId)));
+                setPartnerOrders((curr) => curr.filter((o) => String(o._id) !== String(evt.orderId)));
+                setCustomerOrders((curr) => curr.filter((o) => String(o._id) !== String(evt.orderId)));
+              } else if (evt.type === "user_updated") {
+                setLiveRefreshTick((t) => t + 1);
+                if (user?.role === "admin") {
+                  api("/api/admin/users").then(setAdminUsersList).catch(() => {});
+                  api("/api/admin/delivery-partners/pending").then(setPartnerApplications).catch(() => {});
+                  api("/api/admin/kitchen-owners/pending").then(setPendingKitchenOwners).catch(() => {});
+                  if (user?.isRootAdmin) {
+                    api("/api/admin/admins").then((d) => setAdminAdminsList(d.admins || [])).catch(() => {});
+                  }
+                }
+                if (user && String(evt.userId || "") === String(user.id)) {
+                  api("/api/auth/me").then((u) => { if (u?.id) setUser(u); }).catch(() => {});
+                }
+              } else if (evt.type === "support_updated") {
+                setLiveRefreshTick((t) => t + 1);
+              } else if (evt.type === "notification" && evt.notification) {
+                const n = evt.notification;
+                setNotificationsList((prev) => [
+                  {
+                    id: n._id || `${Date.now()}`,
+                    title: n.title,
+                    message: n.message,
+                    read: false,
+                    time: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+                  },
+                  ...prev.filter((item) => String(item.id) !== String(n._id)),
+                ].slice(0, 30));
+              }
+            }
+          }
+        } catch (_) {
+          if (controller.signal.aborted) return;
+        }
+        if (!controller.signal.aborted) {
+          setLiveStreamStatus("reconnecting");
+          await new Promise((resolve) => {
+            retryTimer = setTimeout(resolve, 2000);
+          });
+        }
+      }
+    }
+
+    connectUniversalLiveStream();
+    return () => {
+      controller.abort();
+      clearTimeout(retryTimer);
+    };
+  }, [user?.id, user?.role, liveReconnectKey]);
+
   useEffect(() => {
     if (!adminOpen || user?.role !== "admin") {
       setAdminStreamStatus("offline");
       return;
     }
+
+    api("/api/admin/users").then(setAdminUsersList).catch(() => {});
+    api("/api/admin/delivery-partners/pending").then(setPartnerApplications).catch(() => {});
+    api("/api/admin/kitchen-owners/pending").then(setPendingKitchenOwners).catch(() => {});
+    api("/api/admin/kitchens/pending").then(setPendingKitchens).catch(() => {});
 
     const controller = new AbortController();
     let retryTimer;
@@ -779,6 +976,10 @@ function App() {
               const event = JSON.parse(data);
               if (event.type === "snapshot" && Array.isArray(event.orders)) {
                 setAdminOrders(event.orders);
+              } else if (event.type === "order_deleted" && event.orderId) {
+                setAdminOrders((current) =>
+                  current.filter((order) => String(order._id) !== String(event.orderId))
+                );
               } else if (event.type === "order" && event.order?._id) {
                 setAdminOrders((current) => {
                   const existingIndex = current.findIndex(
@@ -1923,6 +2124,23 @@ function App() {
         <div className="actions">
           <button
             type="button"
+            className={`live-status-pill ${liveStreamStatus}`}
+            onClick={reconnectLiveStream}
+            title="Real-time live updates across orders, kitchens & notifications (click to refresh)"
+          >
+            <span className="live-dot" aria-hidden="true" />
+            <span>
+              {liveStreamStatus === "live"
+                ? "Live updates"
+                : liveStreamStatus === "connecting"
+                  ? "Connecting…"
+                  : liveStreamStatus === "reconnecting"
+                    ? "Reconnecting…"
+                    : "Offline"}
+            </span>
+          </button>
+          <button
+            type="button"
             className={`veg-mode-toggle desktop-only ${globalVegOnly ? "active" : ""}`}
             onClick={() => setGlobalVegOnly(!globalVegOnly)}
             title="Toggle Pure Vegetarian Kitchens & Items"
@@ -2277,12 +2495,15 @@ function App() {
         login={login}
         api={api}
         setNotice={setNotice}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
       />
 
       <AdminDashboard
         adminOpen={adminOpen}
         setAdminOpen={setAdminOpen}
-        adminStreamStatus={adminStreamStatus}
+        adminStreamStatus={adminStreamStatus === "live" ? "live" : liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
         adminActiveTab={adminActiveTab}
         setAdminActiveTab={setAdminActiveTab}
         adminOrders={adminOrders}
@@ -2392,6 +2613,8 @@ function App() {
         setDeliveryRating={setDeliveryRating}
         setReviewComment={setReviewComment}
         LiveDeliveryMap={LiveDeliveryMap}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
       />
 
       <DeliveryDashboard
@@ -2412,6 +2635,8 @@ function App() {
         claimDeliveryOrder={claimDeliveryOrder}
         deliveryReviews={deliveryReviews}
         LiveDeliveryMap={LiveDeliveryMap}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
       />
 
       {/* Standalone Order Tracker Modal by Code */}
@@ -2433,6 +2658,9 @@ function App() {
         setNotice={setNotice}
         user={user}
         api={api}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
+        liveRefreshTick={liveRefreshTick}
       />
 
       {/* Full Categorized Restaurant Menu Modal */}
@@ -2469,6 +2697,8 @@ function App() {
         setKitchenReviews={setKitchenReviews}
         api={api}
         setNotice={setNotice}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
       />
 
       {/* Invoice / Tax Receipt Modal */}
@@ -2509,6 +2739,9 @@ function App() {
         notificationsList={notificationsList}
         unreadNotificationCount={unreadNotificationCount}
         toggleNotificationsPanel={toggleNotificationsPanel}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
+        liveRefreshTick={liveRefreshTick}
       />
 
       <SupportModal
@@ -2517,6 +2750,8 @@ function App() {
         user={user}
         api={api}
         setNotice={setNotice}
+        liveStreamStatus={liveStreamStatus}
+        reconnectLiveStream={reconnectLiveStream}
       />
 
       {/* Swiggy/Zomato/Zepto-style Profile & Address Manager Modal */}

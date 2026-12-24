@@ -19,6 +19,8 @@ export default function KitchenPortal({
   setKitchenReviews,
   api,
   setNotice,
+  liveStreamStatus = "offline",
+  reconnectLiveStream,
 }) {
   const [onboardName, setOnboardName] = useState("");
   const [onboardCuisines, setOnboardCuisines] = useState("");
@@ -137,7 +139,16 @@ export default function KitchenPortal({
               {myKitchen ? `${myKitchen.name} · ${myKitchen.location || "Indirapuram, Ghaziabad"}` : "Register your own kitchen or manage assigned kitchen"}
             </p>
           </div>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className={`live-status-pill ${liveStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>{liveStreamStatus === "live" ? "Live updates" : liveStreamStatus === "connecting" ? "Connecting…" : liveStreamStatus === "reconnecting" ? "Reconnecting…" : "Offline"}</span>
+            </button>
             {myKitchen && (
               <button
                 type="button"

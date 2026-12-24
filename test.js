@@ -2347,4 +2347,82 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     await Notification.deleteMany({ orderCode: placedOrder.orderCode });
     await AuditLog.deleteMany({ targetId: { $in: [String(placedOrder._id), String(tplKitchen._id), String(normAdmin._id), String(ticket._id)] } });
   });
+
+  it('33. Universal Live Updates (/api/live/stream) works for both Admin and Non-Admin users', async () => {
+    const testIp = '10.33.0.1';
+    const customerCtrl = new AbortController();
+    const adminCtrl = new AbortController();
+
+    const readFirstMatchingEvent = async (response, predicate, timeoutMs = 4000) => {
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      const timer = setTimeout(() => {
+        try { reader.cancel(); } catch (_) {}
+      }, timeoutMs);
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const frames = buffer.split(/\r?\n\r?\n/);
+          buffer = frames.pop() || '';
+          for (const f of frames) {
+            const line = f.split(/\r?\n/).find((l) => l.startsWith('data:'));
+            if (!line) continue;
+            const evt = JSON.parse(line.slice(5).trim());
+            if (predicate(evt)) return evt;
+          }
+        }
+        return null;
+      } finally {
+        clearTimeout(timer);
+      }
+    };
+
+    const [custStreamRes, adminStreamRes] = await Promise.all([
+      fetch(`${BASE_URL}/api/live/stream`, {
+        headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+        signal: customerCtrl.signal
+      }),
+      fetch(`${BASE_URL}/api/live/stream`, {
+        headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+        signal: adminCtrl.signal
+      })
+    ]);
+
+    assert.equal(custStreamRes.status, 200);
+    assert.equal(adminStreamRes.status, 200);
+
+    const custEvtPromise = readFirstMatchingEvent(custStreamRes, (e) => e.type === 'restaurant_updated');
+    const adminEvtPromise = readFirstMatchingEvent(adminStreamRes, (e) => e.type === 'restaurant_updated');
+
+    await new Promise((r) => setTimeout(r, 150));
+
+    const createRest = await fetch(`${BASE_URL}/api/admin/restaurants`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'X-Forwarded-For': testIp
+      },
+      body: JSON.stringify({
+        name: 'Live Stream Test Kitchen',
+        cuisines: ['Indian'],
+        deliveryTime: 25,
+        costForTwo: 300
+      })
+    });
+    assert.equal(createRest.status, 201);
+    const createdRest = await createRest.json();
+
+    const [custEvt, adminEvt] = await Promise.all([custEvtPromise, adminEvtPromise]);
+    assert.ok(custEvt && custEvt.type === 'restaurant_updated', 'Non-admin customer should receive live restaurant_updated event');
+    assert.ok(adminEvt && adminEvt.type === 'restaurant_updated', 'Admin should receive live restaurant_updated event');
+
+    customerCtrl.abort();
+    adminCtrl.abort();
+
+    await Restaurant.deleteOne({ _id: createdRest._id });
+  });
 });

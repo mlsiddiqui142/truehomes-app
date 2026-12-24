@@ -206,7 +206,9 @@ module.exports = function createPlatformRouter({
   requireRootAdmin,
   recordAudit,
   pushPersistentNotification,
-  sanitizeImageUrl
+  sanitizeImageUrl,
+  broadcastPlatformEvent = () => {},
+  broadcastOrderUpdate = () => {}
 }) {
   const router = express.Router();
 
@@ -452,6 +454,7 @@ module.exports = function createPlatformRouter({
       });
 
       await recordAudit(req, 'ROOT_CREATE_KITCHEN', 'Restaurant', restaurant._id, `Created "${restaurant.name}" via template "${req.body.templateId || 'custom'}"`);
+      broadcastPlatformEvent('restaurant_updated', { action: 'created_from_template', restaurantId: String(restaurant._id) });
       return res.status(201).json(restaurant);
     } catch (err) {
       return res.status(400).json({ error: err.message || 'Failed to create kitchen' });
@@ -632,6 +635,7 @@ module.exports = function createPlatformRouter({
       const deleted = await SupportTicket.findByIdAndDelete(req.params.id);
       if (!deleted) return res.status(404).json({ error: 'Ticket not found' });
       await recordAudit(req, 'ROOT_DELETE_TICKET', 'SupportTicket', deleted._id, `Deleted support ticket ${deleted.ticketCode}`);
+      broadcastPlatformEvent('support_updated', { action: 'deleted', ticketId: String(deleted._id), userId: String(deleted.userId || '') });
       return res.json({ message: `Support ticket ${deleted.ticketCode} deleted`, ticketId: deleted._id });
     } catch (err) {
       return res.status(500).json({ error: 'Failed to delete support ticket' });

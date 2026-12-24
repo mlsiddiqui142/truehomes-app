@@ -30,6 +30,9 @@ export default function RootAdminDashboard({
   notificationsList,
   unreadNotificationCount,
   toggleNotificationsPanel,
+  liveStreamStatus = "offline",
+  reconnectLiveStream,
+  liveRefreshTick = 0,
 }) {
   const [section, setSection] = useState("overview");
   const [analytics, setAnalytics] = useState(null);
@@ -53,7 +56,7 @@ export default function RootAdminDashboard({
     if (!rootOpen || !user?.isRootAdmin) return;
     api("/api/root/analytics").then(setAnalytics).catch(() => {});
     api("/api/root/restaurant-templates").then(setTemplates).catch(() => {});
-  }, [rootOpen, user?.isRootAdmin]);
+  }, [rootOpen, user?.isRootAdmin, liveRefreshTick]);
 
   useEffect(() => {
     if (!rootOpen || !user?.isRootAdmin) return;
@@ -70,7 +73,7 @@ export default function RootAdminDashboard({
     } else if (section === "audit") {
       api("/api/admin/audit-logs").then(setAuditLogs).catch(() => {});
     }
-  }, [rootOpen, user?.isRootAdmin, section, recordSearch, recordPage, ticketStatusFilter, ticketCategoryFilter, ticketDaysFilter]);
+  }, [rootOpen, user?.isRootAdmin, section, recordSearch, recordPage, ticketStatusFilter, ticketCategoryFilter, ticketDaysFilter, liveRefreshTick]);
 
   if (!rootOpen || !user?.isRootAdmin) return null;
 
@@ -168,7 +171,18 @@ export default function RootAdminDashboard({
             <h2>👑 Root Admin Master Platform</h2>
             <p className="muted">Full system control, live analytics, templates, support &amp; audit logs</p>
           </div>
-          <button type="button" className="close" onClick={() => setRootOpen(false)}>×</button>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <button
+              type="button"
+              className={`live-status-pill ${liveStreamStatus}`}
+              onClick={reconnectLiveStream}
+              title="Click to refresh & reconnect live updates"
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>{liveStreamStatus === "live" ? "Live updates" : liveStreamStatus === "connecting" ? "Connecting…" : liveStreamStatus === "reconnecting" ? "Reconnecting…" : "Offline"}</span>
+            </button>
+            <button type="button" className="close" onClick={() => setRootOpen(false)}>×</button>
+          </div>
         </div>
 
         <div className="root-admin-layout">
