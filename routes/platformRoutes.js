@@ -468,6 +468,17 @@ module.exports = function createPlatformRouter({
     }
   });
 
+  router.delete('/admin/audit-logs/:id', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'Invalid audit log ID' });
+      const deleted = await AuditLog.findByIdAndDelete(req.params.id);
+      if (!deleted) return res.status(404).json({ error: 'Audit log not found' });
+      return res.json({ message: 'Audit log entry deleted', id: deleted._id });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to delete audit log' });
+    }
+  });
+
   // ── 5. Automatic Live Order Tracking (No Manual Code Required!) ──
   router.get('/orders/my/active-tracking', requireAuth, async (req, res) => {
     try {
@@ -612,6 +623,18 @@ module.exports = function createPlatformRouter({
       return res.json(ticket);
     } catch (err) {
       return res.status(500).json({ error: 'Failed to update support ticket' });
+    }
+  });
+
+  router.delete('/admin/support/tickets/:id', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'Invalid ticket ID' });
+      const deleted = await SupportTicket.findByIdAndDelete(req.params.id);
+      if (!deleted) return res.status(404).json({ error: 'Ticket not found' });
+      await recordAudit(req, 'ROOT_DELETE_TICKET', 'SupportTicket', deleted._id, `Deleted support ticket ${deleted.ticketCode}`);
+      return res.json({ message: `Support ticket ${deleted.ticketCode} deleted`, ticketId: deleted._id });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to delete support ticket' });
     }
   });
 

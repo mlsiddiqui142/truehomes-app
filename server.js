@@ -90,6 +90,7 @@ const WalletTransaction = require('./models/WalletTransaction');
 const AuditLog = require('./models/AuditLog');
 const Notification = require('./models/Notification');
 const OtpRecord = require('./models/OtpRecord');
+const SupportTicket = require('./models/SupportTicket');
 const createPlatformRouter = require('./routes/platformRoutes');
 
 async function recordAudit(req, action, targetType = '', targetId = '', details = '') {
@@ -2350,7 +2351,7 @@ app.delete('/api/admin/restaurants/:id', requireAuth, requireRootAdmin, async (r
   }
 });
 
-// DELETE /api/admin/users/:id — Root Admin ONLY permanently deletes a user (never self)
+// DELETE /api/admin/users/:id — Root Admin ONLY permanently deletes a user AND all related data (never self)
 app.delete('/api/admin/users/:id', requireAuth, requireRootAdmin, async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
@@ -2361,10 +2362,55 @@ app.delete('/api/admin/users/:id', requireAuth, requireRootAdmin, async (req, re
     }
     const deleted = await User.findByIdAndDelete(req.params.id);
     if (!deleted) return res.status(404).json({ error: 'User not found' });
-    await recordAudit(req, 'ROOT_DELETE_USER', 'User', deleted._id, `Deleted ${deleted.email} (${deleted.role})`);
-    return res.json({ message: `User ${deleted.email} permanently deleted`, userId: deleted._id });
+
+    await Promise.all([
+      RefreshSession.deleteMany({ userId: deleted._id }),
+      WalletTransaction.deleteMany({ userId: deleted._id }),
+      Notification.deleteMany({ userId: deleted._id }),
+      SupportTicket.deleteMany({ userId: deleted._id }),
+      Review.deleteMany({ userId: deleted._id }),
+      Order.deleteMany({ userId: deleted._id }),
+      Restaurant.updateMany({ ownerId: deleted._id }, { $set: { ownerId: null } })
+    ]);
+
+    await recordAudit(req, 'ROOT_DELETE_USER', 'User', deleted._id, `Deleted ${deleted.email} (${deleted.role}) and all related data`);
+    return res.json({ message: `User ${deleted.email} and all related data permanently deleted`, userId: deleted._id });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to delete user' });
+  }
+});
+
+// DELETE /api/admin/restaurants/:id/menu/:dishId — Root Admin ONLY permanently deletes any dish
+app.delete('/api/admin/restaurants/:id/menu/:dishId', requireAuth, requireRootAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid restaurant ID' });
+    }
+    const restaurant = await Restaurant.findById(req.params.id);
+    if (!restaurant) return res.status(404).json({ error: 'Restaurant not found' });
+    const idx = restaurant.menu.findIndex((d) => String(d._id) === String(req.params.dishId));
+    if (idx === -1) return res.status(404).json({ error: 'Dish not found' });
+    const [removed] = restaurant.menu.splice(idx, 1);
+    await restaurant.save();
+    await recordAudit(req, 'ROOT_DELETE_MENU_ITEM', 'Restaurant', restaurant._id, `Deleted dish "${removed.name}" from "${restaurant.name}"`);
+    return res.json({ message: `Dish "${removed.name}" deleted`, menu: restaurant.menu });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete menu item' });
+  }
+});
+
+// DELETE /api/admin/reviews/:id — Root Admin ONLY permanently deletes any review
+app.delete('/api/admin/reviews/:id', requireAuth, requireRootAdmin, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid review ID' });
+    }
+    const deleted = await Review.findByIdAndDelete(req.params.id);
+    if (!deleted) return res.status(404).json({ error: 'Review not found' });
+    await recordAudit(req, 'ROOT_DELETE_REVIEW', 'Review', deleted._id, `Deleted review for order ${deleted.orderCode}`);
+    return res.json({ message: 'Review permanently deleted', reviewId: deleted._id });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to delete review' });
   }
 });
 

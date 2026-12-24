@@ -1685,6 +1685,19 @@ function App() {
     });
   }
 
+  function deleteAdminUser(userObj) {
+    setConfirmDeleteModal({
+      title: `Permanently Delete ${userObj.name || userObj.email}?`,
+      message: "Are you sure you want to delete this record? This action may permanently remove associated data and cannot be undone.",
+      confirmLabel: "Yes, Delete",
+      onConfirm: async () => {
+        const res = await api(`/api/admin/users/${userObj._id}`, { method: "DELETE" });
+        setAdminUsersList((prev) => prev.filter((u) => String(u._id) !== String(userObj._id)));
+        setNotice(res.message || "User and related data deleted");
+      },
+    });
+  }
+
   async function approvePartner(partnerId) {
     try {
       await api(`/api/admin/delivery-partners/${partnerId}/approve`, { method: "PATCH" });
@@ -2355,6 +2368,7 @@ function App() {
         sendOrderToPartnerQueue={sendOrderToPartnerQueue}
         cancelAdminOrder={cancelAdminOrder}
         deleteAdminOrder={deleteAdminOrder}
+        deleteAdminUser={deleteAdminUser}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
         openRootMasterSuite={() => {

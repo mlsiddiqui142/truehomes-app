@@ -89,6 +89,7 @@ export default function AdminDashboard({
   sendOrderToPartnerQueue,
   cancelAdminOrder,
   deleteAdminOrder,
+  deleteAdminUser,
   LiveDeliveryMap,
   api,
   openRootMasterSuite,
@@ -301,6 +302,15 @@ export default function AdminDashboard({
                         >
                           {u.isAvailable !== false ? "Active" : "Disabled"}
                         </button>
+                        {user?.isRootAdmin && deleteAdminUser && !u.isRootAdmin && (
+                          <button
+                            type="button"
+                            style={{ padding: "4px 10px", background: "#fef2f2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 11, fontWeight: 800, cursor: "pointer" }}
+                            onClick={() => deleteAdminUser(u)}
+                          >
+                            🗑️ Delete User
+                          </button>
+                        )}
                       </div>
                     </div>
 

@@ -467,6 +467,16 @@ export default function RootAdminDashboard({
                               Mark {st}
                             </button>
                           ))}
+                          <button
+                            type="button"
+                            className="ghost-btn"
+                            style={{ fontSize: 11, padding: "4px 8px", color: "#991b1b", borderColor: "#fca5a5" }}
+                            onClick={() => confirmRootDelete(`Ticket ${t.ticketCode}`, `/api/admin/support/tickets/${t._id}`, () => {
+                              setSupportTickets((prev) => prev.filter((x) => x._id !== t._id));
+                            })}
+                          >
+                            🗑️ Delete Ticket
+                          </button>
                         </div>
                         <div style={{ display: "flex", gap: 6, marginTop: 8 }}>
                           <input
@@ -518,9 +528,21 @@ export default function RootAdminDashboard({
                 ) : (
                   auditLogs.map((l) => (
                     <article key={l._id} className="admin-order">
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
                         <strong>{l.action}</strong>
-                        <span className="muted">{new Date(l.createdAt).toLocaleString()}</span>
+                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                          <span className="muted">{new Date(l.createdAt).toLocaleString()}</span>
+                          <button
+                            type="button"
+                            className="ghost-btn"
+                            style={{ fontSize: 11, padding: "2px 8px", color: "#991b1b", borderColor: "#fca5a5" }}
+                            onClick={() => confirmRootDelete("Audit Log Entry", `/api/admin/audit-logs/${l._id}`, () => {
+                              setAuditLogs((prev) => prev.filter((x) => x._id !== l._id));
+                            })}
+                          >
+                            🗑️
+                          </button>
+                        </div>
                       </div>
                       <div className="muted" style={{ fontSize: 12 }}>
                         Actor: {l.actorEmail || l.actorRole} · {l.details}
