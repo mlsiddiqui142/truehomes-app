@@ -2202,6 +2202,9 @@ function App() {
         </div>
         <div className="search-wrap" style={{ position: "relative", display: "flex", alignItems: "center", width: "100%" }}>
           <input
+            id="restaurant-search"
+            name="restaurantSearch"
+            aria-label="Search restaurants and dishes"
             className="search"
             style={{ width: "100%", paddingRight: search ? 34 : undefined }}
             value={search}
@@ -2488,6 +2491,8 @@ function App() {
             ))}
           </div>
           <select
+            id="sort-kitchens"
+            name="sortKitchens"
             aria-label="Sort kitchens"
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
