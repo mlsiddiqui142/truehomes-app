@@ -7,6 +7,14 @@ const orderSchema = new mongoose.Schema(
     customerName: { type: String, required: true, trim: true, maxlength: 60 },
     customerPhone: { type: String, required: true, match: /^[0-9+\s-]{10,15}$/ },
     deliveryAddress: { type: String, required: true, trim: true, maxlength: 200 },
+    destinationLocation: {
+      latitude: { type: Number, min: -90, max: 90 },
+      longitude: { type: Number, min: -180, max: 180 }
+    },
+    kitchenLocation: {
+      latitude: { type: Number, min: -90, max: 90 },
+      longitude: { type: Number, min: -180, max: 180 }
+    },
     restaurantId: { type: mongoose.Schema.Types.ObjectId, ref: 'Restaurant', required: true },
     restaurantName: String,
     items: [

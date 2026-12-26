@@ -81,9 +81,10 @@ function LiveDeliveryMap({ order }) {
     return <p className="muted">Delivery partner GPS has not been shared yet.</p>;
   }
 
-  // Base destination coords (Indirapuram, Ghaziabad hub reference: 28.6327° N, 77.3653° E)
-  const destLat = 28.6327;
-  const destLon = 77.3653;
+  // Use customer's exact destination pin if provided, else Indirapuram hub reference
+  const hasDest = Number.isFinite(Number(order?.destinationLocation?.latitude)) && Number.isFinite(Number(order?.destinationLocation?.longitude));
+  const destLat = hasDest ? Number(order.destinationLocation.latitude) : 28.6327;
+  const destLon = hasDest ? Number(order.destinationLocation.longitude) : 77.3653;
   const distanceKm = Number.isFinite(Number(location.distanceKm))
     ? Number(location.distanceKm)
     : calculateHaversineDistance(latitude, longitude, destLat, destLon);
@@ -113,7 +114,9 @@ function LiveDeliveryMap({ order }) {
   ].join("%2C");
   const mapUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${bounds}&layer=mapnik&marker=${latitude}%2C${longitude}`;
   const mapLink = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=15/${latitude}/${longitude}`;
-  const gmapsRoute = `https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${encodeURIComponent(order?.deliveryAddress || `${destLat},${destLon}`)}`;
+  const gmapsRoute = hasDest
+    ? `https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${destLat},${destLon}`
+    : `https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${encodeURIComponent(order?.deliveryAddress || `${destLat},${destLon}`)}`;
   const updatedAt = location.updatedAt
     ? new Date(location.updatedAt).toLocaleTimeString()
     : "recently";
@@ -305,6 +308,8 @@ function App() {
   // New States: Tip, Address, Payment Method, and Favorites
   const [riderTip, setRiderTip] = useState(0);
   const [selectedAddress, setSelectedAddress] = useState("Indirapuram, Ghaziabad");
+  const [destinationCoords, setDestinationCoords] = useState(null);
+  const [locatingCustomer, setLocatingCustomer] = useState(false);
   const [newAddressInput, setNewAddressInput] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("COD");
   const [invoiceOrder, setInvoiceOrder] = useState(null);
@@ -1710,6 +1715,7 @@ function App() {
           customerName: user?.name || "React Customer",
           customerPhone: user?.phone || "9876543210",
           deliveryAddress: selectedAddress,
+          destinationLocation: destinationCoords || undefined,
           cookingInstructions: cookingInstructions.trim() || undefined,
         }),
       });
@@ -1855,7 +1861,9 @@ function App() {
           const accuracyMeters = Number.isFinite(coords.accuracy) && coords.accuracy >= 0
             ? Math.round(coords.accuracy)
             : null;
-          const distanceKm = Math.round(calculateHaversineDistance(coords.latitude, coords.longitude, 28.6327, 77.3653) * 100) / 100;
+          const targetLat = Number.isFinite(Number(order?.destinationLocation?.latitude)) ? Number(order.destinationLocation.latitude) : 28.6327;
+          const targetLon = Number.isFinite(Number(order?.destinationLocation?.longitude)) ? Number(order.destinationLocation.longitude) : 77.3653;
+          const distanceKm = Math.round(calculateHaversineDistance(coords.latitude, coords.longitude, targetLat, targetLon) * 100) / 100;
           const effectiveSpeed = speedKmh && speedKmh >= 4 ? speedKmh : 18;
           const etaMinutes = Math.max(2, Math.round((distanceKm / effectiveSpeed) * 60) + 2);
           try {
@@ -2576,6 +2584,31 @@ function App() {
         setCookingInstructions={setCookingInstructions}
         selectedAddress={selectedAddress}
         setSelectedAddress={setSelectedAddress}
+        destinationCoords={destinationCoords}
+        setDestinationCoords={setDestinationCoords}
+        locatingCustomer={locatingCustomer}
+        detectCustomerLocation={() => {
+          if (!navigator.geolocation) {
+            setNotice("Geolocation is not supported by your browser");
+            return;
+          }
+          setLocatingCustomer(true);
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => {
+              setDestinationCoords({
+                latitude: Math.round(coords.latitude * 1e6) / 1e6,
+                longitude: Math.round(coords.longitude * 1e6) / 1e6,
+              });
+              setLocatingCustomer(false);
+              setNotice("📍 Exact GPS delivery pin attached for live rider ETA!");
+            },
+            (err) => {
+              setLocatingCustomer(false);
+              setNotice(err.message || "Could not get your GPS location");
+            },
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        }}
         user={user}
         newAddressInput={newAddressInput}
         setNewAddressInput={setNewAddressInput}
@@ -2902,6 +2935,31 @@ function App() {
         updateProfile={updateProfile}
         selectedAddress={selectedAddress}
         setSelectedAddress={setSelectedAddress}
+        destinationCoords={destinationCoords}
+        setDestinationCoords={setDestinationCoords}
+        locatingCustomer={locatingCustomer}
+        detectCustomerLocation={() => {
+          if (!navigator.geolocation) {
+            setNotice("Geolocation is not supported by your browser");
+            return;
+          }
+          setLocatingCustomer(true);
+          navigator.geolocation.getCurrentPosition(
+            ({ coords }) => {
+              setDestinationCoords({
+                latitude: Math.round(coords.latitude * 1e6) / 1e6,
+                longitude: Math.round(coords.longitude * 1e6) / 1e6,
+              });
+              setLocatingCustomer(false);
+              setNotice("📍 Exact GPS delivery pin attached for live rider ETA!");
+            },
+            (err) => {
+              setLocatingCustomer(false);
+              setNotice(err.message || "Could not get your GPS location");
+            },
+            { enableHighAccuracy: true, timeout: 10000 }
+          );
+        }}
         setNotice={setNotice}
         editingAddrId={editingAddrId}
         setEditingAddrId={setEditingAddrId}

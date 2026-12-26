@@ -16,6 +16,10 @@ export default function CartDrawer({
   setCookingInstructions,
   selectedAddress,
   setSelectedAddress,
+  destinationCoords,
+  setDestinationCoords,
+  locatingCustomer,
+  detectCustomerLocation,
   user,
   newAddressInput,
   setNewAddressInput,
@@ -115,6 +119,32 @@ export default function CartDrawer({
             </option>
           ))}
         </select>
+        {user && (
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="ghost-btn"
+              disabled={locatingCustomer}
+              onClick={detectCustomerLocation}
+              style={{ fontSize: 11, padding: "5px 10px" }}
+            >
+              {locatingCustomer ? "Detecting GPS…" : "📍 Use My Current Location"}
+            </button>
+            {destinationCoords && (
+              <span style={{ fontSize: 11, color: "#15803d", fontWeight: 700 }}>
+                ✅ Exact GPS pin attached ({destinationCoords.latitude.toFixed(4)}, {destinationCoords.longitude.toFixed(4)})
+                <button
+                  type="button"
+                  onClick={() => setDestinationCoords(null)}
+                  style={{ marginLeft: 6, background: "none", border: 0, color: "#dc2626", cursor: "pointer", fontWeight: 800 }}
+                  title="Clear GPS pin"
+                >
+                  ×
+                </button>
+              </span>
+            )}
+          </div>
+        )}
         {user && (
           <div style={{ display: "flex", gap: 6, marginTop: 6 }}>
             <input

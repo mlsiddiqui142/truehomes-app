@@ -1212,12 +1212,26 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
       ? req.body.cookingInstructions.trim().slice(0, 200)
       : '';
 
+    const rawDest = req.body.destinationLocation;
+    const destLat = Number(rawDest?.latitude);
+    const destLon = Number(rawDest?.longitude);
+    const destinationLocation = (Number.isFinite(destLat) && destLat >= -90 && destLat <= 90 &&
+      Number.isFinite(destLon) && destLon >= -180 && destLon <= 180)
+      ? { latitude: destLat, longitude: destLon }
+      : undefined;
+
+    const kitchenLocation = (Number.isFinite(restaurant.latitude) && Number.isFinite(restaurant.longitude))
+      ? { latitude: restaurant.latitude, longitude: restaurant.longitude }
+      : undefined;
+
     const newOrder = await Order.create({
       orderCode,
       userId: req.user ? req.user.id : null,
       customerName,
       customerPhone,
       deliveryAddress,
+      ...(destinationLocation ? { destinationLocation } : {}),
+      ...(kitchenLocation ? { kitchenLocation } : {}),
       restaurantId: restaurant._id,
       restaurantName: restaurant.name,
       items: verifiedItems,

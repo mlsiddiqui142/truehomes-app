@@ -2555,4 +2555,30 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     await User.deleteOne({ _id: regRiderData.user.id });
     await require('./models/Notification').deleteMany({ orderCode: order.orderCode });
   });
+
+  it('36. Persists customer exact destinationLocation GPS coordinates on order creation', async () => {
+    const testIp = '10.36.0.1';
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${customerToken}`,
+        'X-Forwarded-For': testIp
+      },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'GPS Pin Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Shipra Mall, Indirapuram',
+        destinationLocation: { latitude: 28.63412, longitude: 77.36985 }
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const created = await orderRes.json();
+    assert.equal(created.destinationLocation?.latitude, 28.63412);
+    assert.equal(created.destinationLocation?.longitude, 77.36985);
+    await Order.deleteOne({ _id: created._id });
+  });
 });
