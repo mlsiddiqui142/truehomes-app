@@ -2456,4 +2456,103 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     });
     assert.equal(payVerifyAttempt.status, 401);
   });
+
+  it('35. Enhanced delivery live tracking: GPS telemetry, breadcrumb history, and live checkpoints', async () => {
+    const testIp = '10.35.0.1';
+    const riderEmail = `track_rider_${Date.now()}@example.com`;
+    const regRider = await fetch(`${BASE_URL}/api/auth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Track Rider',
+        email: riderEmail,
+        phone: `+91 9${String(Date.now()).slice(-9)}`,
+        password: 'RiderPassword!123',
+        role: 'delivery_partner'
+      })
+    });
+    assert.equal(regRider.status, 202);
+    const regRiderData = await regRider.json();
+
+    const approveRes = await fetch(`${BASE_URL}/api/admin/delivery-partners/${regRiderData.user.id}/approve`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(approveRes.status, 200);
+
+    const riderLogin = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: riderEmail, password: 'RiderPassword!123' })
+    });
+    assert.equal(riderLogin.status, 200);
+    const { token: rToken } = await riderLogin.json();
+
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Track Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Indirapuram, Ghaziabad'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const order = await orderRes.json();
+
+    await fetch(`${BASE_URL}/api/admin/orders/${order._id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ status: 'PREPARING' })
+    });
+
+    const claimRes = await fetch(`${BASE_URL}/api/delivery/orders/${order._id}/claim`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${rToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(claimRes.status, 200);
+
+    const msKitchen = await fetch(`${BASE_URL}/api/delivery/orders/${order._id}/milestone`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ milestone: 'REACHED_KITCHEN' })
+    });
+    assert.equal(msKitchen.status, 200);
+    const msKitchenData = await msKitchen.json();
+    assert.equal(msKitchenData.deliveryStage, 'REACHED_KITCHEN');
+
+    await fetch(`${BASE_URL}/api/delivery/orders/${order._id}/status`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ status: 'OUT_FOR_DELIVERY' })
+    });
+
+    const gpsRes = await fetch(`${BASE_URL}/api/delivery/orders/${order._id}/location`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        latitude: 28.6355,
+        longitude: 77.3688,
+        speedKmh: 26.4,
+        heading: 145,
+        accuracyMeters: 12,
+        distanceKm: 0.45,
+        etaMinutes: 4,
+        milestone: 'NEAR_DESTINATION'
+      })
+    });
+    assert.equal(gpsRes.status, 200);
+    const gpsOrder = await gpsRes.json();
+    assert.equal(gpsOrder.deliveryLocation.speedKmh, 26.4);
+    assert.equal(gpsOrder.deliveryLocation.etaMinutes, 4);
+    assert.equal(gpsOrder.deliveryLocation.milestone, 'NEAR_DESTINATION');
+    assert.equal(gpsOrder.deliveryLocationHistory.length, 1);
+
+    await Order.deleteOne({ _id: order._id });
+    await User.deleteOne({ _id: regRiderData.user.id });
+    await require('./models/Notification').deleteMany({ orderCode: order.orderCode });
+  });
 });

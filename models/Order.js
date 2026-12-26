@@ -35,7 +35,29 @@ const orderSchema = new mongoose.Schema(
     deliveryLocation: {
       latitude: { type: Number, min: -90, max: 90 },
       longitude: { type: Number, min: -180, max: 180 },
+      speedKmh: { type: Number, min: 0, max: 200 },
+      heading: { type: Number, min: 0, max: 360 },
+      accuracyMeters: { type: Number, min: 0 },
+      distanceKm: { type: Number, min: 0 },
+      etaMinutes: { type: Number, min: 0 },
+      milestone: {
+        type: String,
+        enum: ['REACHED_KITCHEN', 'PICKED_UP', 'ON_THE_WAY', 'NEAR_DESTINATION', 'AT_DOORSTEP']
+      },
       updatedAt: { type: Date }
+    },
+    deliveryLocationHistory: [
+      {
+        latitude: Number,
+        longitude: Number,
+        speedKmh: Number,
+        recordedAt: { type: Date, default: Date.now }
+      }
+    ],
+    deliveryStage: {
+      type: String,
+      enum: ['ASSIGNED', 'REACHED_KITCHEN', 'PICKED_UP', 'ON_THE_WAY', 'NEAR_DESTINATION', 'AT_DOORSTEP', 'DELIVERED', null],
+      default: null
     },
     status: {
       type: String,

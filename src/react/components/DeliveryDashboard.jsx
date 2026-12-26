@@ -9,6 +9,7 @@ export default function DeliveryDashboard({
   locationError,
   partnerOrders,
   updateDeliveryStatus,
+  updateDeliveryMilestone,
   startLocationSharing,
   stopLocationSharing,
   sharingOrderId,
@@ -139,13 +140,38 @@ export default function DeliveryDashboard({
                         </p>
                       )}
                       {order.status === "PREPARING" && (
-                        <button type="button" className="partner-action" onClick={() => updateDeliveryStatus(order, "OUT_FOR_DELIVERY")}>
-                          Start delivery
-                        </button>
+                        <div className="partner-actions" style={{ marginTop: 8 }}>
+                          <button type="button" className="partner-action secondary" onClick={() => updateDeliveryMilestone?.(order, "REACHED_KITCHEN")}>
+                            📍 Reached Kitchen
+                          </button>
+                          <button type="button" className="partner-action secondary" onClick={() => updateDeliveryMilestone?.(order, "PICKED_UP")}>
+                            🛍️ Picked Up
+                          </button>
+                          <button type="button" className="partner-action" onClick={() => updateDeliveryStatus(order, "OUT_FOR_DELIVERY")}>
+                            Start delivery
+                          </button>
+                        </div>
                       )}
 
                       {order.status === "OUT_FOR_DELIVERY" && (
                         <>
+                          <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "8px 0" }}>
+                            {[
+                              ["ON_THE_WAY", "🛵 On the Way"],
+                              ["NEAR_DESTINATION", "⚡ Near Destination"],
+                              ["AT_DOORSTEP", "🏠 At Doorstep"],
+                            ].map(([msKey, msLabel]) => (
+                              <button
+                                key={msKey}
+                                type="button"
+                                className={`cuisine-pill ${(order.deliveryStage === msKey || order.deliveryLocation?.milestone === msKey) ? "active" : ""}`}
+                                style={{ padding: "4px 10px", fontSize: 11 }}
+                                onClick={() => updateDeliveryMilestone?.(order, msKey)}
+                              >
+                                {msLabel}
+                              </button>
+                            ))}
+                          </div>
                           <div className="partner-actions">
                             <button
                               type="button"

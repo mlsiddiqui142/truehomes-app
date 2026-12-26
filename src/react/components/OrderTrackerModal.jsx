@@ -17,8 +17,16 @@ const ELEVEN_STAGES = [
 function getStageIndex(order) {
   if (!order) return 0;
   if (order.status === "DELIVERED") return 10;
-  if (order.status === "OUT_FOR_DELIVERY") return order.deliveryLocation ? 9 : 8;
-  if (order.status === "PREPARING") return order.assignedPartnerId ? 5 : 3;
+  const ms = order.deliveryLocation?.milestone || order.deliveryStage;
+  if (order.status === "OUT_FOR_DELIVERY") {
+    if (ms === "AT_DOORSTEP" || ms === "NEAR_DESTINATION") return 9;
+    return 8;
+  }
+  if (order.status === "PREPARING") {
+    if (ms === "PICKED_UP") return 7;
+    if (ms === "REACHED_KITCHEN") return 6;
+    return order.assignedPartnerId ? 5 : 3;
+  }
   if (order.status === "CONFIRMED") return 1;
   return 0;
 }

@@ -2190,7 +2190,17 @@ app.patch('/api/delivery/orders/:id/claim', requireAuth, requireDeliveryPartner,
       },
       {
         assignedPartnerId: req.user.id,
-        assignedPartnerName: partner.name
+        assignedPartnerName: partner.name,
+        deliveryStage: 'ASSIGNED',
+        $push: {
+          statusHistory: {
+            previousStatus: 'PREPARING',
+            currentStatus: 'PREPARING',
+            updatedBy: partner.name,
+            role: 'delivery_partner',
+            notes: `Delivery partner ${partner.name} assigned`
+          }
+        }
       },
       { new: true }
     );
@@ -2212,7 +2222,7 @@ app.patch('/api/delivery/orders/:id/location', requireAuth, requireDeliveryPartn
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ error: 'Invalid order ID' });
     }
-    const { latitude, longitude } = req.body;
+    const { latitude, longitude, speedKmh, heading, accuracyMeters, distanceKm, etaMinutes, milestone } = req.body;
     if (typeof latitude !== 'number' || !Number.isFinite(latitude) ||
       latitude < -90 || latitude > 90 ||
       typeof longitude !== 'number' || !Number.isFinite(longitude) ||
@@ -2229,12 +2239,89 @@ app.patch('/api/delivery/orders/:id/location', requireAuth, requireDeliveryPartn
       return res.status(409).json({ error: 'GPS sharing is available only during an active delivery' });
     }
 
-    order.deliveryLocation = { latitude, longitude, updatedAt: new Date() };
+    const cleanSpeed = Number.isFinite(Number(speedKmh)) && Number(speedKmh) >= 0 ? Math.min(200, Math.round(Number(speedKmh) * 10) / 10) : null;
+    const cleanHeading = Number.isFinite(Number(heading)) && Number(heading) >= 0 && Number(heading) <= 360 ? Math.round(Number(heading)) : null;
+    const cleanAcc = Number.isFinite(Number(accuracyMeters)) && Number(accuracyMeters) >= 0 ? Math.round(Number(accuracyMeters)) : null;
+    const cleanDist = Number.isFinite(Number(distanceKm)) && Number(distanceKm) >= 0 ? Math.round(Number(distanceKm) * 100) / 100 : null;
+    const cleanEta = Number.isFinite(Number(etaMinutes)) && Number(etaMinutes) >= 0 ? Math.round(Number(etaMinutes)) : null;
+    const validMilestones = ['REACHED_KITCHEN', 'PICKED_UP', 'ON_THE_WAY', 'NEAR_DESTINATION', 'AT_DOORSTEP'];
+    const cleanMilestone = validMilestones.includes(milestone) ? milestone : (order.deliveryLocation?.milestone || null);
+
+    order.deliveryLocation = {
+      latitude,
+      longitude,
+      speedKmh: cleanSpeed,
+      heading: cleanHeading,
+      accuracyMeters: cleanAcc,
+      distanceKm: cleanDist,
+      etaMinutes: cleanEta,
+      milestone: cleanMilestone,
+      updatedAt: new Date()
+    };
+    const history = Array.isArray(order.deliveryLocationHistory) ? order.deliveryLocationHistory : [];
+    history.push({ latitude, longitude, speedKmh: cleanSpeed, recordedAt: new Date() });
+    order.deliveryLocationHistory = history.slice(-20);
     await order.save();
     broadcastOrderUpdate(order);
     return res.json(order);
   } catch (err) {
     return res.status(500).json({ error: 'Failed to update delivery location' });
+  }
+});
+
+// PATCH /api/delivery/orders/:id/milestone — Delivery partner updates live delivery checkpoint
+app.patch('/api/delivery/orders/:id/milestone', requireAuth, requireDeliveryPartner, async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ error: 'Invalid order ID' });
+    }
+    const milestone = String(req.body.milestone || '').toUpperCase();
+    const labels = {
+      REACHED_KITCHEN: 'Delivery partner reached the kitchen',
+      PICKED_UP: 'Order picked up from kitchen',
+      ON_THE_WAY: 'Delivery partner is on the way',
+      NEAR_DESTINATION: 'Delivery partner is nearing your destination',
+      AT_DOORSTEP: 'Delivery partner has arrived at your doorstep'
+    };
+    if (!labels[milestone]) {
+      return res.status(400).json({ error: 'Invalid delivery milestone' });
+    }
+    const order = await Order.findById(req.params.id);
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (req.user.role !== 'admin' && String(order.assignedPartnerId) !== String(req.user.id)) {
+      return res.status(403).json({ error: 'You must claim this order first' });
+    }
+    if (!['PREPARING', 'OUT_FOR_DELIVERY'].includes(order.status)) {
+      return res.status(409).json({ error: 'Checkpoints are only available for active deliveries' });
+    }
+
+    order.deliveryStage = milestone;
+    if (order.deliveryLocation && Number.isFinite(order.deliveryLocation.latitude)) {
+      order.deliveryLocation.milestone = milestone;
+      order.deliveryLocation.updatedAt = new Date();
+    }
+    order.statusHistory.push({
+      previousStatus: order.status,
+      currentStatus: order.status,
+      updatedBy: req.user.name || 'Delivery Partner',
+      role: 'delivery_partner',
+      notes: labels[milestone]
+    });
+    await order.save();
+    if (order.userId) {
+      await pushPersistentNotification(
+        order.userId,
+        'customer',
+        `Live Delivery Update #${order.orderCode}`,
+        labels[milestone],
+        'order',
+        order.orderCode
+      );
+    }
+    broadcastOrderUpdate(order);
+    return res.json(order);
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to update delivery checkpoint' });
   }
 });
 

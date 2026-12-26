@@ -84,10 +84,27 @@ function LiveDeliveryMap({ order }) {
   // Base destination coords (Indirapuram, Ghaziabad hub reference: 28.6327° N, 77.3653° E)
   const destLat = 28.6327;
   const destLon = 77.3653;
-  const distanceKm = calculateHaversineDistance(latitude, longitude, destLat, destLon);
-  const estMins = Math.max(3, Math.round(distanceKm * 3.5)); // estimated bike transit time
+  const distanceKm = Number.isFinite(Number(location.distanceKm))
+    ? Number(location.distanceKm)
+    : calculateHaversineDistance(latitude, longitude, destLat, destLon);
+  const speedKmh = Number(location.speedKmh);
+  const effectiveSpeed = Number.isFinite(speedKmh) && speedKmh >= 4 ? speedKmh : 18;
+  const estMins = Number.isFinite(Number(location.etaMinutes))
+    ? Number(location.etaMinutes)
+    : Math.max(2, Math.round((distanceKm / effectiveSpeed) * 60) + 2);
 
-  const offset = 0.006;
+  const milestoneLabels = {
+    REACHED_KITCHEN: "📍 Reached Kitchen",
+    PICKED_UP: "🛍️ Order Picked Up",
+    ON_THE_WAY: "🛵 On the Way",
+    NEAR_DESTINATION: "⚡ Nearing Destination",
+    AT_DOORSTEP: "🏠 Arrived at Doorstep",
+  };
+  const activeMilestone = location.milestone || order?.deliveryStage;
+  const milestoneText = milestoneLabels[activeMilestone] || "🛵 Live GPS Active";
+  const progressPct = activeMilestone === "AT_DOORSTEP" ? 96 : activeMilestone === "NEAR_DESTINATION" ? 84 : Math.max(25, Math.min(90, Math.round(100 - distanceKm * 12)));
+
+  const offset = 0.005;
   const bounds = [
     longitude - offset,
     latitude - offset,
@@ -96,18 +113,40 @@ function LiveDeliveryMap({ order }) {
   ].join("%2C");
   const mapUrl = `https://www.openstreetmap.org/export/embed.html?bbox=${bounds}&layer=mapnik&marker=${latitude}%2C${longitude}`;
   const mapLink = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=15/${latitude}/${longitude}`;
+  const gmapsRoute = `https://www.google.com/maps/dir/?api=1&origin=${latitude},${longitude}&destination=${encodeURIComponent(order?.deliveryAddress || `${destLat},${destLon}`)}`;
   const updatedAt = location.updatedAt
     ? new Date(location.updatedAt).toLocaleTimeString()
     : "recently";
+  const breadcrumbs = Array.isArray(order?.deliveryLocationHistory) ? order.deliveryLocationHistory.length : 0;
 
   return (
     <div className="delivery-location">
       <div className="rider-eta-banner">
         <span>🛵 Rider is <b>{distanceKm.toFixed(1)} km</b> away</span>
-        <span>Estimated arrival: <b>~{estMins} mins</b></span>
+        <span>ETA: <b>~{estMins} mins</b></span>
+      </div>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap", fontSize: 11, margin: "6px 0", color: "#334155" }}>
+        <span style={{ background: "#eff6ff", color: "#1d4ed8", padding: "3px 9px", borderRadius: 999, fontWeight: 700 }}>
+          {milestoneText}
+        </span>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          {Number.isFinite(speedKmh) && <span>⚡ {speedKmh.toFixed(0)} km/h</span>}
+          {Number.isFinite(Number(location.accuracyMeters)) && <span>📡 ±{Math.round(Number(location.accuracyMeters))}m</span>}
+          {breadcrumbs > 1 && <span>🧭 {breadcrumbs} GPS pts</span>}
+        </div>
+      </div>
+      <div style={{ width: "100%", height: 6, background: "#e2e8f0", borderRadius: 999, overflow: "hidden", marginBottom: 8 }}>
+        <div style={{ width: `${progressPct}%`, height: "100%", background: "linear-gradient(90deg, #f97316, #16a34a)", transition: "width 0.4s ease" }} />
       </div>
       <iframe title={`Delivery partner location for ${order.orderCode}`} src={mapUrl} loading="lazy" />
-      <p>Last GPS update: {updatedAt} · <a href={mapLink} target="_blank" rel="noreferrer">Open map</a></p>
+      <p style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+        <span>Last GPS update: {updatedAt}</span>
+        <span>
+          <a href={mapLink} target="_blank" rel="noreferrer">OpenStreetMap</a>
+          {" · "}
+          <a href={gmapsRoute} target="_blank" rel="noreferrer">Google Maps Route</a>
+        </span>
+      </p>
     </div>
   );
 }
@@ -1805,14 +1844,31 @@ function App() {
     try {
       locationWatchId.current = navigator.geolocation.watchPosition(
         async ({ coords }) => {
-          if (Date.now() - lastLocationSentAt.current < 10000) return;
+          if (Date.now() - lastLocationSentAt.current < 5000) return;
           lastLocationSentAt.current = Date.now();
+          const speedKmh = Number.isFinite(coords.speed) && coords.speed >= 0
+            ? Math.round(coords.speed * 3.6 * 10) / 10
+            : null;
+          const heading = Number.isFinite(coords.heading) && coords.heading >= 0
+            ? Math.round(coords.heading)
+            : null;
+          const accuracyMeters = Number.isFinite(coords.accuracy) && coords.accuracy >= 0
+            ? Math.round(coords.accuracy)
+            : null;
+          const distanceKm = Math.round(calculateHaversineDistance(coords.latitude, coords.longitude, 28.6327, 77.3653) * 100) / 100;
+          const effectiveSpeed = speedKmh && speedKmh >= 4 ? speedKmh : 18;
+          const etaMinutes = Math.max(2, Math.round((distanceKm / effectiveSpeed) * 60) + 2);
           try {
             const updated = await api(`/api/delivery/orders/${order._id}/location`, {
               method: "PATCH",
               body: JSON.stringify({
                 latitude: coords.latitude,
                 longitude: coords.longitude,
+                speedKmh,
+                heading,
+                accuracyMeters,
+                distanceKm,
+                etaMinutes,
               }),
             });
             setPartnerOrders((current) =>
@@ -1866,9 +1922,26 @@ function App() {
       setPartnerOrders((current) =>
         current.map((item) => String(item._id) === String(updated._id) ? updated : item),
       );
-      if (status === "DELIVERED" && sharingOrderId === String(order._id)) {
+      if (status === "OUT_FOR_DELIVERY" && navigator.geolocation) {
+        startLocationSharing(updated);
+      } else if (status === "DELIVERED" && sharingOrderId === String(order._id)) {
         await stopLocationSharing(false);
       }
+    } catch (error) {
+      setPartnerOrdersError(error.message);
+    }
+  }
+
+  async function updateDeliveryMilestone(order, milestone) {
+    try {
+      const updated = await api(`/api/delivery/orders/${order._id}/milestone`, {
+        method: "PATCH",
+        body: JSON.stringify({ milestone }),
+      });
+      setPartnerOrders((current) =>
+        current.map((item) => (String(item._id) === String(updated._id) ? updated : item))
+      );
+      setNotice(`Live checkpoint updated for #${order.orderCode}`);
     } catch (error) {
       setPartnerOrdersError(error.message);
     }
@@ -2673,6 +2746,7 @@ function App() {
         locationError={locationError}
         partnerOrders={partnerOrders}
         updateDeliveryStatus={updateDeliveryStatus}
+        updateDeliveryMilestone={updateDeliveryMilestone}
         startLocationSharing={startLocationSharing}
         stopLocationSharing={stopLocationSharing}
         sharingOrderId={sharingOrderId}
