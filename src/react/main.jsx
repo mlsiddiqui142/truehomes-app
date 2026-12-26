@@ -238,6 +238,9 @@ function App() {
   const [soundMuted, setSoundMuted] = useState(() => {
     try { return localStorage.getItem("truehomes_sound_muted") === "true"; } catch (_) { return false; }
   });
+  const [darkMode, setDarkMode] = useState(() => {
+    try { return localStorage.getItem("truehomes_theme") === "dark"; } catch (_) { return false; }
+  });
   const [notice, setNotice] = useState("");
   const [rootMasterOpen, setRootMasterOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -776,6 +779,11 @@ function App() {
       navigator.geolocation.clearWatch(locationWatchId.current);
     }
   }, []);
+
+  useEffect(() => {
+    document.documentElement.setAttribute("data-theme", darkMode ? "dark" : "light");
+    try { localStorage.setItem("truehomes_theme", darkMode ? "dark" : "light"); } catch (_) {}
+  }, [darkMode]);
 
   function toggleSoundMuted() {
     setSoundMuted((prev) => {
@@ -2299,6 +2307,16 @@ function App() {
                     ? "Reconnecting…"
                     : "Offline"}
             </span>
+          </button>
+          <button
+            type="button"
+            className="desktop-only"
+            onClick={() => setDarkMode((d) => !d)}
+            title={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            aria-label={darkMode ? "Switch to Light Mode" : "Switch to Dark Mode"}
+            style={{ padding: "6px 10px", fontSize: 13 }}
+          >
+            {darkMode ? "☀️" : "🌙"}
           </button>
           <button
             type="button"

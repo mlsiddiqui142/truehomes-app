@@ -2681,4 +2681,45 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     assert.equal(created.items?.[0]?.customization, 'Extra Spicy');
     await Order.deleteOne({ _id: created._id });
   });
+
+  it('40. Kitchen prepMinutes countdown & post-delivery rider tipping persist cleanly', async () => {
+    const testIp = '10.40.0.1';
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Tip Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const ord = await orderRes.json();
+
+    const prepRes = await fetch(`${BASE_URL}/api/kitchen/my/orders/${ord._id}/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ prepMinutes: 20 })
+    });
+    assert.equal(prepRes.status, 200);
+    const prepData = await prepRes.json();
+    assert.equal(prepData.order.prepMinutes, 20);
+    assert.ok(prepData.order.prepDeadline);
+
+    await Order.findByIdAndUpdate(ord._id, { status: 'DELIVERED' });
+
+    const tipRes = await fetch(`${BASE_URL}/api/orders/${ord.orderCode}/tip`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ amount: 30 })
+    });
+    assert.equal(tipRes.status, 200);
+    const tipData = await tipRes.json();
+    assert.equal(tipData.order.tip, 30);
+
+    await Order.deleteOne({ _id: ord._id });
+  });
 });

@@ -82,6 +82,8 @@ const orderSchema = new mongoose.Schema(
     },
     noCutlery: { type: Boolean, default: false },
     scheduledFor: { type: String, trim: true, maxlength: 60, default: '' },
+    prepMinutes: { type: Number, min: 5, max: 60, default: null },
+    prepDeadline: { type: Date, default: null },
     cancelledAt: { type: Date, default: null },
     deliveryOtp: { type: String, default: null },
     statusHistory: [

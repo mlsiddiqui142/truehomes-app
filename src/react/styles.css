@@ -2470,3 +2470,43 @@ html, body {
     width: 100%;
   }
 }
+
+/* Dark Mode Theme */
+html[data-theme="dark"],
+html[data-theme="dark"] body {
+  background: #0f172a;
+  color: #f1f5f9;
+}
+html[data-theme="dark"] .topbar,
+html[data-theme="dark"] .card,
+html[data-theme="dark"] .modal,
+html[data-theme="dark"] .admin-modal,
+html[data-theme="dark"] .cart,
+html[data-theme="dark"] .account-menu,
+html[data-theme="dark"] .mobile-bottom-nav,
+html[data-theme="dark"] .admin-form-card,
+html[data-theme="dark"] .admin-order {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: #334155;
+}
+html[data-theme="dark"] .search,
+html[data-theme="dark"] input,
+html[data-theme="dark"] select,
+html[data-theme="dark"] textarea {
+  background: #0f172a;
+  color: #f8fafc;
+  border-color: #475569;
+}
+html[data-theme="dark"] .dish,
+html[data-theme="dark"] .cuisine-pill,
+html[data-theme="dark"] .ghost-btn {
+  background: #0f172a;
+  color: #e2e8f0;
+  border-color: #334155;
+}
+html[data-theme="dark"] .cuisine-pill.active {
+  background: #ea580c;
+  color: #ffffff;
+}
+html[data-theme="dark"] .muted { color: #94a3b8; }

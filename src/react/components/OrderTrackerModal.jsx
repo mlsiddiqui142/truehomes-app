@@ -149,6 +149,13 @@ export default function OrderTrackerModal({
               </span>
             </div>
 
+            {displayOrder.status === "PREPARING" && displayOrder.prepDeadline && (
+              <div style={{ marginTop: 8, padding: "6px 10px", borderRadius: 10, background: "#fff7ed", border: "1px solid #fed7aa", fontSize: 12, fontWeight: 700, color: "#9a3412" }}>
+                🍳 Kitchen Prep Countdown:{" "}
+                {Math.max(1, Math.ceil((new Date(displayOrder.prepDeadline).getTime() - Date.now()) / 60000))} mins remaining
+              </div>
+            )}
+
             {displayOrder.status !== "CANCELLED" && (
               <div className="timeline-11-stages" style={{ margin: "12px 0", display: "grid", gap: 6, maxHeight: 200, overflowY: "auto", padding: "10px 12px", background: "#f8fafc", borderRadius: 12, border: "1px solid #e2e8f0" }}>
                 {ELEVEN_STAGES.map((stage, idx) => {
@@ -217,6 +224,31 @@ export default function OrderTrackerModal({
                       ✓ Thank you! You have reviewed this order.
                     </span>
                   )}
+                  <div style={{ display: "flex", gap: 6, alignItems: "center", flexWrap: "wrap", marginTop: 10 }}>
+                    <span style={{ fontSize: 11, fontWeight: 700, color: "#166534" }}>💚 Tip your rider:</span>
+                    {[10, 20, 30, 50].map((amt) => (
+                      <button
+                        key={amt}
+                        type="button"
+                        className="tip-pill"
+                        style={{ padding: "3px 9px", fontSize: 11 }}
+                        onClick={async () => {
+                          try {
+                            const res = await api(`/api/orders/${displayOrder.orderCode}/tip`, {
+                              method: "POST",
+                              body: JSON.stringify({ amount: amt }),
+                            });
+                            setAutoOrder(res.order);
+                            setNotice?.(res.message || `Tipped ₹${amt}!`);
+                          } catch (err) {
+                            setNotice?.(err.message || "Could not send tip");
+                          }
+                        }}
+                      >
+                        +₹{amt}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               )}
 

@@ -3227,16 +3227,58 @@ app.patch('/api/kitchen/my/orders/:id/approve', requireAuth, requireKitchenOwner
       return res.status(409).json({ error: `Order is already ${order.status}` });
     }
 
+    const requestedPrep = Number(req.body?.prepMinutes);
+    const prepMinutes = Number.isFinite(requestedPrep) ? Math.min(60, Math.max(5, Math.round(requestedPrep))) : 15;
     order.status = 'PREPARING';
+    order.prepMinutes = prepMinutes;
+    order.prepDeadline = new Date(Date.now() + prepMinutes * 60 * 1000);
     await order.save();
     broadcastOrderUpdate(order);
 
     return res.json({
-      message: `Order #${order.orderCode} approved by kitchen and dispatched to delivery partners`,
+      message: `Order #${order.orderCode} approved by kitchen (${prepMinutes}m prep) and dispatched to delivery partners`,
       order
     });
   } catch (err) {
     return res.status(500).json({ error: 'Failed to approve kitchen order' });
+  }
+});
+
+// POST /api/orders/:orderCode/tip — Post-delivery rider tipping
+app.post('/api/orders/:orderCode/tip', requireAuth, async (req, res) => {
+  try {
+    const code = String(req.params.orderCode || '').toUpperCase().replace(/[^A-Z0-9-]/g, '');
+    const amount = Math.round(Number(req.body?.amount) || 0);
+    if (!Number.isFinite(amount) || amount < 5 || amount > 500) {
+      return res.status(400).json({ error: 'Tip amount must be between ₹5 and ₹500' });
+    }
+    const order = await Order.findOne({ orderCode: code });
+    if (!order) return res.status(404).json({ error: 'Order not found' });
+    if (!canAccessOwnedOrder(req, order)) {
+      return res.status(403).json({ error: 'You can only tip on your own order' });
+    }
+    if (order.status !== 'DELIVERED') {
+      return res.status(409).json({ error: 'Post-delivery tip is available after delivery' });
+    }
+
+    order.tip = Math.min(500, (Number(order.tip) || 0) + amount);
+    order.grandTotal = (Number(order.grandTotal) || 0) + amount;
+    await order.save();
+
+    if (order.assignedPartnerId) {
+      await pushPersistentNotification(
+        order.assignedPartnerId,
+        'delivery_partner',
+        `🎉 Tip Received on #${order.orderCode}!`,
+        `Customer added a ₹${amount} post-delivery tip. Total tip: ₹${order.tip}`,
+        'order',
+        order.orderCode
+      );
+    }
+    broadcastOrderUpdate(order);
+    return res.json({ message: `Added ₹${amount} tip for your rider!`, order });
+  } catch (err) {
+    return res.status(500).json({ error: 'Failed to add post-delivery tip' });
   }
 });
 
