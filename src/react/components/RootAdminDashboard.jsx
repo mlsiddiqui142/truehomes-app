@@ -370,6 +370,7 @@ export default function RootAdminDashboard({
                           {item.grandTotal !== undefined && `₹${item.grandTotal} · ${item.status} (${item.paymentMethod})`}
                         </div>
                       </div>
+                      {!item.isRootAdmin && (
                       <button
                         type="button"
                         className="ghost-btn"
@@ -388,6 +389,7 @@ export default function RootAdminDashboard({
                       >
                         🗑️ Delete
                       </button>
+                      )}
                     </article>
                   ))}
                 </div>

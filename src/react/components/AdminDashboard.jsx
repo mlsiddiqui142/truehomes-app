@@ -386,13 +386,22 @@ export default function AdminDashboard({
                         </button>
                       )}
                       {!adm.isRootAdmin && (
-                        <button
-                          type="button"
-                          style={{ padding: "4px 10px", background: "#fee2e2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
-                          onClick={() => revokeAdmin(adm._id)}
-                        >
-                          Revoke Admin
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            style={{ padding: "4px 10px", background: "#fee2e2", color: "#991b1b", border: "1px solid #fca5a5", borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                            onClick={() => revokeAdmin(adm._id)}
+                          >
+                            Revoke Admin
+                          </button>
+                          <button
+                            type="button"
+                            style={{ padding: "4px 10px", background: "#dc2626", color: "#fff", border: 0, borderRadius: 6, fontSize: 11, fontWeight: 700, cursor: "pointer" }}
+                            onClick={() => deleteAdminUser(adm)}
+                          >
+                            🗑️ Delete
+                          </button>
+                        </>
                       )}
                     </div>
                   </div>

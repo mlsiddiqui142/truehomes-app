@@ -2007,6 +2007,7 @@ function App() {
       onConfirm: async () => {
         const res = await api(`/api/admin/users/${userObj._id}`, { method: "DELETE" });
         setAdminUsersList((prev) => prev.filter((u) => String(u._id) !== String(userObj._id)));
+        setAdminAdminsList((prev) => prev.filter((a) => String(a._id) !== String(userObj._id)));
         setNotice(res.message || "User and related data deleted");
       },
     });

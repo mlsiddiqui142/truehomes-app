@@ -2581,4 +2581,51 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     assert.equal(created.destinationLocation?.longitude, 77.36985);
     await Order.deleteOne({ _id: created._id });
   });
+
+  it('37. Root Admin can permanently delete a Normal Admin account and Normal Admin cannot', async () => {
+    const testIp = '10.37.0.1';
+    const admEmail = `del_adm_${Date.now()}@example.com`;
+    const normEmail = `norm_adm_${Date.now()}@example.com`;
+
+    const createAdm1 = await fetch(`${BASE_URL}/api/admin/admins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ name: 'Deletable Admin', email: admEmail, phone: `+91 9${String(Date.now()).slice(-9)}`, password: 'AdminPassword!123' })
+    });
+    assert.equal(createAdm1.status, 201);
+    const { admin: delAdmin } = await createAdm1.json();
+
+    const createAdm2 = await fetch(`${BASE_URL}/api/admin/admins`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ name: 'Normal Admin Checker', email: normEmail, phone: `+91 8${String(Date.now()).slice(-9)}`, password: 'AdminPassword!123' })
+    });
+    assert.equal(createAdm2.status, 201);
+    const { admin: normAdmin } = await createAdm2.json();
+
+    const normLogin = await fetch(`${BASE_URL}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ email: normEmail, password: 'AdminPassword!123' })
+    });
+    assert.equal(normLogin.status, 200);
+    const { token: normToken } = await normLogin.json();
+
+    const normDeleteAttempt = await fetch(`${BASE_URL}/api/admin/users/${delAdmin._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${normToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(normDeleteAttempt.status, 403);
+
+    const rootDeleteAdm = await fetch(`${BASE_URL}/api/admin/users/${delAdmin._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootDeleteAdm.status, 200);
+
+    const checkGone = await User.findById(delAdmin._id);
+    assert.equal(checkGone, null);
+
+    await User.deleteOne({ _id: normAdmin._id });
+  });
 });
