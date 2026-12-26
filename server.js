@@ -1212,6 +1212,12 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
       ? req.body.cookingInstructions.trim().slice(0, 200)
       : '';
 
+    const validPrefs = ['HAND_TO_ME', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL'];
+    const deliveryPreference = validPrefs.includes(req.body.deliveryPreference)
+      ? req.body.deliveryPreference
+      : 'HAND_TO_ME';
+    const noCutlery = Boolean(req.body.noCutlery);
+
     const rawDest = req.body.destinationLocation;
     const destLat = Number(rawDest?.latitude);
     const destLon = Number(rawDest?.longitude);
@@ -1245,6 +1251,8 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
       paymentMethod: isCod ? 'COD' : 'RAZORPAY',
       paymentStatus: isCod ? 'COD' : 'PENDING',
       cookingInstructions,
+      deliveryPreference,
+      noCutlery,
       deliveryOtp,
       statusHistory: [
         {

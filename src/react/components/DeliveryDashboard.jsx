@@ -134,6 +134,11 @@ export default function DeliveryDashboard({
                           🗺️ Directions
                         </a>
                       </p>
+                      {order.deliveryPreference && order.deliveryPreference !== "HAND_TO_ME" && (
+                        <p style={{ background: "#eff6ff", border: "1px solid #bfdbfe", borderRadius: 8, padding: "5px 10px", fontSize: 12, color: "#1e40af", fontWeight: 700 }}>
+                          {order.deliveryPreference === "LEAVE_AT_DOOR" ? "🚪 Leave at Door" : "📞 Call on Arrival"}
+                        </p>
+                      )}
                       {order.cookingInstructions && (
                         <p style={{ background: "#fefce8", border: "1px solid #fde047", borderRadius: 8, padding: "6px 10px", fontSize: 12, color: "#854d0e" }}>
                           📝 <b>Customer Note:</b> {order.cookingInstructions}

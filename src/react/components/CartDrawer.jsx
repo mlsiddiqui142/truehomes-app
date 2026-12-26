@@ -14,6 +14,11 @@ export default function CartDrawer({
   couponError,
   cookingInstructions,
   setCookingInstructions,
+  deliveryPreference,
+  setDeliveryPreference,
+  noCutlery,
+  setNoCutlery,
+  activeOffers = [],
   selectedAddress,
   setSelectedAddress,
   destinationCoords,
@@ -94,6 +99,49 @@ export default function CartDrawer({
       )}
 
       {couponError && <p className="admin-stream-error" style={{ margin: "4px 0" }}>{couponError}</p>}
+
+      {!appliedCoupon && activeOffers.length > 0 && (
+        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", margin: "6px 0 10px" }}>
+          {activeOffers.slice(0, 4).map((c) => (
+            <button
+              key={c._id || c.code}
+              type="button"
+              className="coupon-badge"
+              style={{ cursor: "pointer", fontSize: 11 }}
+              onClick={() => {
+                setCouponInput(c.code);
+                applyCoupon(c.code);
+              }}
+              title={c.description || `Apply ${c.code}`}
+            >
+              🏷️ {c.code} · {c.isFreeDelivery ? "Free Del" : `${c.discountPercent}% OFF`}
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="cart-section-title">Delivery Preference &amp; Cutlery</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 8 }}>
+        {[
+          ["HAND_TO_ME", "🤝 Hand to me"],
+          ["LEAVE_AT_DOOR", "🚪 Leave at door"],
+          ["CALL_ON_ARRIVAL", "📞 Call on arrival"],
+        ].map(([prefKey, prefLabel]) => (
+          <button
+            key={prefKey}
+            type="button"
+            className={`tip-pill ${deliveryPreference === prefKey ? "active" : ""}`}
+            style={{ fontSize: 11, padding: "5px 10px" }}
+            onClick={() => setDeliveryPreference(prefKey)}
+          >
+            {prefLabel}
+          </button>
+        ))}
+      </div>
+      <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12, fontWeight: 600, color: "#15803d", marginBottom: 12, cursor: "pointer" }}>
+        <input type="checkbox" checked={Boolean(noCutlery)} onChange={(e) => setNoCutlery(e.target.checked)} />
+        <span>🌱 Don&apos;t send cutlery, tissues &amp; straws (Save Plastic)</span>
+      </label>
 
       <div className="cart-section-title">Cooking &amp; Delivery Instructions (Optional)</div>
       <input

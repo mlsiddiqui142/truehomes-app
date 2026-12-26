@@ -275,6 +275,9 @@ function App() {
   }
   const [sortBy, setSortBy] = useState("recommended");
   const [cookingInstructions, setCookingInstructions] = useState("");
+  const [deliveryPreference, setDeliveryPreference] = useState("HAND_TO_ME");
+  const [noCutlery, setNoCutlery] = useState(false);
+  const [activeOffers, setActiveOffers] = useState([]);
   const [menuBestsellerOnly, setMenuBestsellerOnly] = useState(false);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -821,6 +824,10 @@ function App() {
 
   // Universal Live Updates SSE stream for ALL users (Admin, Root Admin, Kitchen Owner, Delivery Partner, Customer & Guest)
   useEffect(() => {
+    api("/api/coupons/active").then((list) => { if (Array.isArray(list)) setActiveOffers(list); }).catch(() => {});
+  }, []);
+
+  useEffect(() => {
     const controller = new AbortController();
     let retryTimer;
     let hasConnected = false;
@@ -1257,14 +1264,15 @@ function App() {
     }
   }
 
-  async function applyCoupon() {
-    if (!couponInput.trim()) return;
+  async function applyCoupon(codeOverride) {
+    const codeToUse = (typeof codeOverride === "string" ? codeOverride : couponInput).trim().toUpperCase();
+    if (!codeToUse) return;
     setCouponError("");
     try {
       const result = await api("/api/coupons/validate", {
         method: "POST",
         body: JSON.stringify({
-          code: couponInput.trim().toUpperCase(),
+          code: codeToUse,
           itemTotal: subtotal,
         }),
       });
@@ -1415,6 +1423,27 @@ function App() {
       setCartOpen(false);
       setAuthMode("login");
       setAuthOpen(true);
+      return false;
+    }
+    if (restaurant.isOpen === false) {
+      setNotice(`${restaurant.name} is currently closed.`);
+      return false;
+    }
+    if (dish.isAvailable === false) {
+      setNotice(`${dish.name} is currently out of stock.`);
+      return false;
+    }
+    if (cart.length > 0 && String(cart[0].restaurantId) !== String(restaurant._id)) {
+      setConfirmDeleteModal({
+        title: "Replace Cart Items?",
+        message: `Your cart contains items from ${cart[0].restaurantName}. Discard them and add ${dish.name} from ${restaurant.name}?`,
+        confirmLabel: "Replace Cart",
+        onConfirm: async () => {
+          setAppliedCoupon(null);
+          setCart([{ ...dish, qty: 1, restaurantId: restaurant._id, restaurantName: restaurant.name }]);
+          setNotice(`Cart replaced with ${dish.name} from ${restaurant.name}`);
+        },
+      });
       return false;
     }
     setCart((current) => {
@@ -1717,9 +1746,13 @@ function App() {
           deliveryAddress: selectedAddress,
           destinationLocation: destinationCoords || undefined,
           cookingInstructions: cookingInstructions.trim() || undefined,
+          deliveryPreference,
+          noCutlery,
         }),
       });
       setCookingInstructions("");
+      setDeliveryPreference("HAND_TO_ME");
+      setNoCutlery(false);
 
       api("/api/auth/me").then(setUser).catch(() => {});
       api("/api/user/wallet").then(setWalletData).catch(() => {});
@@ -2464,6 +2497,46 @@ function App() {
           <div className="offer">50% OFF</div>
         </section>
 
+        {activeOffers.length > 0 && (
+          <div style={{ display: "flex", gap: 8, overflowX: "auto", padding: "6px 2px 10px", alignItems: "center" }}>
+            <span style={{ fontSize: 12, fontWeight: 800, color: "#9a3412", whiteSpace: "nowrap" }}>🎟️ Live Offers:</span>
+            {activeOffers.map((c) => (
+              <button
+                key={c._id || c.code}
+                type="button"
+                className="coupon-badge"
+                style={{ cursor: "pointer", whiteSpace: "nowrap", fontSize: 11 }}
+                onClick={() => {
+                  setCouponInput(c.code);
+                  navigator.clipboard?.writeText(c.code).catch(() => {});
+                  setNotice(`Promo ${c.code} copied! Apply in Cart.`);
+                }}
+              >
+                {c.code} · {c.isFreeDelivery ? "Free Delivery" : `${c.discountPercent}% OFF`}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {user?.role === "customer" && customerOrders.length > 0 && (
+          <div style={{ margin: "6px 0 12px", padding: "10px 12px", background: "#fff7ed", border: "1px solid #fed7aa", borderRadius: 14 }}>
+            <div style={{ fontSize: 12, fontWeight: 800, color: "#9a3412", marginBottom: 6 }}>🔁 Order Again</div>
+            <div style={{ display: "flex", gap: 8, overflowX: "auto" }}>
+              {customerOrders.slice(0, 4).map((ord) => (
+                <button
+                  key={ord._id}
+                  type="button"
+                  className="ghost-btn"
+                  style={{ whiteSpace: "nowrap", fontSize: 11, padding: "6px 10px", background: "#fff" }}
+                  onClick={() => reorderItems(ord)}
+                >
+                  {ord.restaurantName} · ₹{ord.grandTotal} ↺
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Horizontal Cuisine & Quick Filter Pills Bar + Sort */}
         <div style={{ display: "flex", alignItems: "center", gap: 10, justifyContent: "space-between", flexWrap: "wrap" }}>
           <div className="cuisine-filter-bar" style={{ flex: 1 }}>
@@ -2541,6 +2614,14 @@ function App() {
                     {restaurant.reviewCount ? <small>({restaurant.reviewCount})</small> : null}
                   </button>
                 </div>
+                <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap", fontSize: 11, margin: "4px 0" }}>
+                  <span style={{ fontWeight: 800, color: restaurant.isOpen === false ? "#dc2626" : "#15803d" }}>
+                    {restaurant.isOpen === false ? "🔴 Closed" : "🟢 Open"}
+                  </span>
+                  <span className="muted">· {restaurant.deliveryTime || 30} mins · ₹{restaurant.costForTwo || 350} for two</span>
+                  {restaurant.isPureVeg && <span style={{ color: "#15803d", fontWeight: 700 }}>· 🌱 Pure Veg</span>}
+                  {restaurant.offerText && <span className="coupon-badge" style={{ padding: "1px 6px", fontSize: 10 }}>{restaurant.offerText}</span>}
+                </div>
                 <p>{restaurant.cuisines?.join(" • ")}</p>
                 <div style={{ marginTop: 4, marginBottom: 8 }}>
                   <button
@@ -2560,10 +2641,17 @@ function App() {
                     <button
                       className="dish"
                       key={dish._id}
+                      disabled={dish.isAvailable === false || restaurant.isOpen === false}
+                      style={dish.isAvailable === false ? { opacity: 0.5, cursor: "not-allowed" } : undefined}
                       onClick={() => addItem(restaurant, dish)}
                     >
-                      <span>{dish.name}<small>₹{dish.price}</small></span>
-                      <b>+</b>
+                      <span>
+                        <small style={{ marginRight: 4 }}>{dish.isVeg !== false ? "🟢" : "🔴"}</small>
+                        {dish.name}
+                        {dish.isBestseller && <small style={{ color: "#ea580c", marginLeft: 4 }}>★</small>}
+                        <small>₹{dish.price}{dish.isAvailable === false ? " · Out of stock" : ""}</small>
+                      </span>
+                      <b>{dish.isAvailable === false ? "—" : "+"}</b>
                     </button>
                   ))}
                 </div>
@@ -2588,6 +2676,11 @@ function App() {
         couponError={couponError}
         cookingInstructions={cookingInstructions}
         setCookingInstructions={setCookingInstructions}
+        deliveryPreference={deliveryPreference}
+        setDeliveryPreference={setDeliveryPreference}
+        noCutlery={noCutlery}
+        setNoCutlery={setNoCutlery}
+        activeOffers={activeOffers}
         selectedAddress={selectedAddress}
         setSelectedAddress={setSelectedAddress}
         destinationCoords={destinationCoords}

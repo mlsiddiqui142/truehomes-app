@@ -74,6 +74,12 @@ const orderSchema = new mongoose.Schema(
     },
     cancellationReason: { type: String, default: null },
     cookingInstructions: { type: String, trim: true, maxlength: 200, default: '' },
+    deliveryPreference: {
+      type: String,
+      enum: ['HAND_TO_ME', 'LEAVE_AT_DOOR', 'CALL_ON_ARRIVAL'],
+      default: 'HAND_TO_ME'
+    },
+    noCutlery: { type: Boolean, default: false },
     cancelledAt: { type: Date, default: null },
     deliveryOtp: { type: String, default: null },
     statusHistory: [

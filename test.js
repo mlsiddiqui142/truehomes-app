@@ -2628,4 +2628,31 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
 
     await User.deleteOne({ _id: normAdmin._id });
   });
+
+  it('38. Persists deliveryPreference and noCutlery options on order creation', async () => {
+    const testIp = '10.38.0.1';
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${customerToken}`,
+        'X-Forwarded-For': testIp
+      },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Pref Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida',
+        deliveryPreference: 'LEAVE_AT_DOOR',
+        noCutlery: true
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const created = await orderRes.json();
+    assert.equal(created.deliveryPreference, 'LEAVE_AT_DOOR');
+    assert.equal(created.noCutlery, true);
+    await Order.deleteOne({ _id: created._id });
+  });
 });
