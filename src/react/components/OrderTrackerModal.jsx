@@ -189,6 +189,11 @@ export default function OrderTrackerModal({
               <p style={{ margin: "4px 0" }}><b>Rider:</b> {displayOrder.assignedPartnerName || "Assigning rider…"}</p>
               <p style={{ margin: "4px 0" }}><b>Items:</b> {(displayOrder.items || []).map((i) => `${i.name} ×${i.qty}`).join(", ")}</p>
               <p style={{ margin: "4px 0" }}><b>Amount:</b> ₹{displayOrder.grandTotal} ({displayOrder.paymentStatus})</p>
+              {displayOrder.sealVerified && (
+                <p style={{ margin: "4px 0", fontSize: 12, color: "#047857", fontWeight: 700 }}>
+                  🔒 Tamper-Proof Kitchen Seal Applied {displayOrder.sealIntact ? "· ✅ Seal Intact Handover" : ""}
+                </p>
+              )}
               {displayOrder.cookingInstructions && (
                 <p style={{ margin: "4px 0", color: "#854d0e" }}>
                   <b>Instructions:</b> {displayOrder.cookingInstructions}

@@ -2722,4 +2722,60 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
 
     await Order.deleteOne({ _id: ord._id });
   });
+
+  it('41. Tamper-proof kitchen seal + Instant Wallet Refund on support ticket', async () => {
+    const testIp = '10.41.0.1';
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Seal Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const ord = await orderRes.json();
+
+    const prepRes = await fetch(`${BASE_URL}/api/kitchen/my/orders/${ord._id}/approve`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ prepMinutes: 15 })
+    });
+    assert.equal(prepRes.status, 200);
+    const prepData = await prepRes.json();
+    assert.equal(prepData.order.sealVerified, true);
+    assert.ok(prepData.order.expectedDeliveryAt);
+
+    const ticketRes = await fetch(`${BASE_URL}/api/support/tickets`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        category: 'Missing Items',
+        subject: 'Missing item in sealed bag',
+        description: 'Requesting instant wallet refund',
+        orderCode: ord.orderCode,
+        requestType: 'refund'
+      })
+    });
+    assert.equal(ticketRes.status, 201);
+    const ticket = await ticketRes.json();
+
+    const refundRes = await fetch(`${BASE_URL}/api/admin/support/tickets/${ticket._id}/instant-refund`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ amount: 150 })
+    });
+    assert.equal(refundRes.status, 200);
+    const refundData = await refundRes.json();
+    assert.equal(refundData.ticket.status, 'RESOLVED');
+    assert.equal(refundData.ticket.refundAmount, 150);
+
+    await require('./models/SupportTicket').deleteOne({ _id: ticket._id });
+    await require('./models/Notification').deleteMany({ orderCode: ord.orderCode });
+    await Order.deleteOne({ _id: ord._id });
+  });
 });

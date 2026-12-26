@@ -26,7 +26,8 @@ const supportTicketSchema = new mongoose.Schema(
     subject: { type: String, required: true, trim: true, maxlength: 120 },
     description: { type: String, required: true, trim: true, maxlength: 1000 },
     screenshotUrl: { type: String, default: '' },
-    requestType: { type: String, enum: ['complaint', 'cancellation', 'refund', 'general'], default: 'complaint' },
+    requestType: { type: String, enum: ['complaint', 'cancellation', 'refund', 'appeal', 'general'], default: 'complaint' },
+    refundAmount: { type: Number, default: 0, min: 0 },
     status: { type: String, enum: ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'ESCALATED'], default: 'OPEN' },
     messages: [
       {

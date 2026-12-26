@@ -486,6 +486,27 @@ export default function RootAdminDashboard({
                               Mark {st}
                             </button>
                           ))}
+                          {t.status !== "RESOLVED" && (
+                            <button
+                              type="button"
+                              className="partner-action"
+                              style={{ fontSize: 11, padding: "4px 10px", background: "#059669" }}
+                              onClick={async () => {
+                                try {
+                                  const res = await api(`/api/admin/support/tickets/${t._id}/instant-refund`, {
+                                    method: "POST",
+                                    body: JSON.stringify({ amount: t.orderCode ? undefined : 100 }),
+                                  });
+                                  setSupportTickets((prev) => prev.map((x) => (x._id === t._id ? res.ticket : x)));
+                                  setNotice(res.message || "Instant refund credited");
+                                } catch (err) {
+                                  setNotice(err.message || "Refund failed");
+                                }
+                              }}
+                            >
+                              ⚡ Instant Wallet Refund
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="ghost-btn"

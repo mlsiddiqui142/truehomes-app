@@ -84,6 +84,9 @@ const orderSchema = new mongoose.Schema(
     scheduledFor: { type: String, trim: true, maxlength: 60, default: '' },
     prepMinutes: { type: Number, min: 5, max: 60, default: null },
     prepDeadline: { type: Date, default: null },
+    expectedDeliveryAt: { type: Date, default: null },
+    sealVerified: { type: Boolean, default: false },
+    sealIntact: { type: Boolean, default: null },
     cancelledAt: { type: Date, default: null },
     deliveryOtp: { type: String, default: null },
     statusHistory: [

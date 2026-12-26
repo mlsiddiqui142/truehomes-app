@@ -14,6 +14,7 @@ const AuditLog = require('../models/AuditLog');
 const SupportTicket = require('../models/SupportTicket');
 const Notification = require('../models/Notification');
 const OtpRecord = require('../models/OtpRecord');
+const WalletTransaction = require('../models/WalletTransaction');
 
 const RESTAURANT_TEMPLATES = [
   {
@@ -549,7 +550,7 @@ module.exports = function createPlatformRouter({
         subject,
         description,
         screenshotUrl,
-        requestType: ['complaint', 'cancellation', 'refund', 'general'].includes(req.body.requestType) ? req.body.requestType : 'complaint',
+        requestType: ['complaint', 'cancellation', 'refund', 'appeal', 'general'].includes(req.body.requestType) ? req.body.requestType : 'complaint',
         messages: [{ senderRole: req.user.role, senderName: req.user.name || 'Customer', text: description }]
       });
       return res.status(201).json(ticket);
@@ -626,6 +627,65 @@ module.exports = function createPlatformRouter({
       return res.json(ticket);
     } catch (err) {
       return res.status(500).json({ error: 'Failed to update support ticket' });
+    }
+  });
+
+  router.post('/admin/support/tickets/:id/instant-refund', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(400).json({ error: 'Invalid ticket ID' });
+      const ticket = await SupportTicket.findById(req.params.id);
+      if (!ticket) return res.status(404).json({ error: 'Ticket not found' });
+
+      let amount = Math.round(Number(req.body?.amount) || 0);
+      let linkedOrder = null;
+      if (ticket.orderCode) {
+        linkedOrder = await Order.findOne({ orderCode: ticket.orderCode });
+        if (!amount && linkedOrder) {
+          amount = Math.round(Number(linkedOrder.grandTotal) || 0);
+        }
+      }
+      if (!Number.isFinite(amount) || amount < 1 || amount > 10000) {
+        return res.status(400).json({ error: 'Valid refund amount (₹1–₹10,000) is required' });
+      }
+
+      await User.findByIdAndUpdate(ticket.userId, { $inc: { walletBalance: amount } });
+      await WalletTransaction.create({
+        userId: ticket.userId,
+        type: 'REFUND',
+        amount,
+        orderId: linkedOrder?._id || null,
+        orderCode: ticket.orderCode || '',
+        description: `Instant wallet refund for ticket ${ticket.ticketCode}`
+      });
+
+      if (linkedOrder && linkedOrder.paymentStatus !== 'REFUNDED') {
+        linkedOrder.paymentStatus = 'REFUNDED';
+        await linkedOrder.save();
+        broadcastOrderUpdate(linkedOrder);
+      }
+
+      ticket.status = 'RESOLVED';
+      ticket.refundAmount = amount;
+      ticket.resolvedAt = new Date();
+      ticket.messages.push({
+        senderRole: req.user.isRootAdmin ? 'root_admin' : 'admin',
+        senderName: req.user.name || 'Support',
+        text: `Instant wallet refund of ₹${amount} credited to your TrueHomes Wallet.`
+      });
+      await ticket.save();
+
+      await pushPersistentNotification(
+        ticket.userId,
+        'customer',
+        `💸 Instant Refund ₹${amount} Credited`,
+        `Your support ticket ${ticket.ticketCode} has been resolved with ₹${amount} added to your wallet.`,
+        'refund',
+        ticket.orderCode
+      );
+      await recordAudit(req, 'INSTANT_WALLET_REFUND', 'SupportTicket', ticket._id, `Refunded ₹${amount} for ${ticket.ticketCode}`);
+      return res.json({ message: `₹${amount} instant wallet refund credited`, ticket });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to process instant refund' });
     }
   });
 

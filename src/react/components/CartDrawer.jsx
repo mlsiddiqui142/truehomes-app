@@ -289,12 +289,15 @@ export default function CartDrawer({
       )}
 
       <div style={{ fontSize: 11, color: "#047857", background: "#ecfdf5", padding: "6px 10px", borderRadius: 8, margin: "8px 0" }}>
-        🎉 <b>5% Cashback</b> (approx ₹{Math.max(1, Math.round(subtotal * 0.05))}) will be credited to your wallet upon delivery!
+        🎉 <b>5% Cashback</b> (approx ₹{Math.max(1, Math.round(subtotal * 0.05))}) · 🛡️ <b>Zero Hidden Platform Fees</b>
       </div>
 
       <div className="cart-summary" style={{ fontSize: 13, borderTop: "1px solid #e2e8f0", paddingTop: 8, marginTop: 8 }}>
         <div style={{ display: "flex", justifyContent: "space-between", margin: "4px 0" }}>
           <span>Item Total</span><span>₹{subtotal}</span>
+        </div>
+        <div style={{ display: "flex", justifyContent: "space-between", margin: "4px 0", color: "#059669" }}>
+          <span>Platform &amp; Packaging Fee</span><span>₹0 (FREE)</span>
         </div>
         {discount > 0 && (
           <div style={{ display: "flex", justifyContent: "space-between", margin: "4px 0", color: "#059669", fontWeight: 700 }}>

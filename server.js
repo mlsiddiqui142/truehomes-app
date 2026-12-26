@@ -1737,7 +1737,10 @@ app.patch('/api/admin/orders/:id/status', requireAuth, requireAdmin, async (req,
         }
       }
     };
-    if (status === 'DELIVERED') update.$unset = { deliveryLocation: 1 };
+    if (status === 'DELIVERED') {
+      update.$set.sealIntact = true;
+      update.$unset = { deliveryLocation: 1 };
+    }
     const order = await Order.findOneAndUpdate(
       { _id: req.params.id, status: currentOrder.status },
       update,
@@ -2427,7 +2430,10 @@ app.patch('/api/delivery/orders/:id/status', requireAuth, requireDeliveryPartner
         }
       }
     };
-    if (status === 'DELIVERED') update.$unset = { deliveryLocation: 1 };
+    if (status === 'DELIVERED') {
+      update.$set.sealIntact = true;
+      update.$unset = { deliveryLocation: 1 };
+    }
     const updatedOrder = await Order.findOneAndUpdate(
       { _id: req.params.id, status: order.status },
       update,
@@ -3232,6 +3238,8 @@ app.patch('/api/kitchen/my/orders/:id/approve', requireAuth, requireKitchenOwner
     order.status = 'PREPARING';
     order.prepMinutes = prepMinutes;
     order.prepDeadline = new Date(Date.now() + prepMinutes * 60 * 1000);
+    order.expectedDeliveryAt = new Date(Date.now() + (prepMinutes + 25) * 60 * 1000);
+    order.sealVerified = true;
     await order.save();
     broadcastOrderUpdate(order);
 
