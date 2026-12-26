@@ -277,6 +277,7 @@ function App() {
   const [cookingInstructions, setCookingInstructions] = useState("");
   const [deliveryPreference, setDeliveryPreference] = useState("HAND_TO_ME");
   const [noCutlery, setNoCutlery] = useState(false);
+  const [scheduledFor, setScheduledFor] = useState("");
   const [activeOffers, setActiveOffers] = useState([]);
   const [menuBestsellerOnly, setMenuBestsellerOnly] = useState(false);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
@@ -1447,10 +1448,14 @@ function App() {
       return false;
     }
     setCart((current) => {
-      const existing = current.find((item) => item._id === dish._id);
+      const existing = current.find(
+        (item) => item._id === dish._id && (item.customization || "") === (dish.customization || "")
+      );
       if (existing) {
         return current.map((item) =>
-          item._id === dish._id ? { ...item, qty: item.qty + 1 } : item
+          item._id === dish._id && (item.customization || "") === (dish.customization || "")
+            ? { ...item, qty: item.qty + 1 }
+            : item
         );
       }
       return [
@@ -1736,7 +1741,11 @@ function App() {
         method: "POST",
         body: JSON.stringify({
           restaurantId,
-          items: cart.map((item) => ({ menuItemId: item._id, qty: item.qty })),
+          items: cart.map((item) => ({
+            menuItemId: item._id,
+            qty: item.qty,
+            ...(item.customization ? { customization: item.customization } : {}),
+          })),
           couponCode: appliedCoupon?.code || undefined,
           tip: riderTip,
           paymentMethod,
@@ -1748,11 +1757,13 @@ function App() {
           cookingInstructions: cookingInstructions.trim() || undefined,
           deliveryPreference,
           noCutlery,
+          ...(scheduledFor ? { scheduledFor } : {}),
         }),
       });
       setCookingInstructions("");
       setDeliveryPreference("HAND_TO_ME");
       setNoCutlery(false);
+      setScheduledFor("");
 
       api("/api/auth/me").then(setUser).catch(() => {});
       api("/api/user/wallet").then(setWalletData).catch(() => {});
@@ -2680,6 +2691,8 @@ function App() {
         setDeliveryPreference={setDeliveryPreference}
         noCutlery={noCutlery}
         setNoCutlery={setNoCutlery}
+        scheduledFor={scheduledFor}
+        setScheduledFor={setScheduledFor}
         activeOffers={activeOffers}
         selectedAddress={selectedAddress}
         setSelectedAddress={setSelectedAddress}

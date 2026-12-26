@@ -2655,4 +2655,30 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     assert.equal(created.noCutlery, true);
     await Order.deleteOne({ _id: created._id });
   });
+
+  it('39. Persists scheduledFor slot and item spice customization on order creation', async () => {
+    const testIp = '10.39.0.1';
+    const orderRes = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${customerToken}`,
+        'X-Forwarded-For': testIp
+      },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1, customization: 'Extra Spicy' }],
+        paymentMethod: 'COD',
+        customerName: 'Scheduled Customer',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida',
+        scheduledFor: 'Today 8:00 PM - 8:30 PM'
+      })
+    });
+    assert.equal(orderRes.status, 201);
+    const created = await orderRes.json();
+    assert.equal(created.scheduledFor, 'Today 8:00 PM - 8:30 PM');
+    assert.equal(created.items?.[0]?.customization, 'Extra Spicy');
+    await Order.deleteOne({ _id: created._id });
+  });
 });

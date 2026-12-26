@@ -328,6 +328,11 @@ export default function KitchenPortal({
                         <p style={{ margin: "4px 0", fontSize: 12, color: "#64748b" }}>
                           <b>Address:</b> {ord.deliveryAddress || "Not provided"}
                         </p>
+                        {ord.scheduledFor && (
+                          <p style={{ margin: "4px 0", fontSize: 11, color: "#1d4ed8", fontWeight: 700 }}>
+                            🕒 Scheduled: {ord.scheduledFor}
+                          </p>
+                        )}
                         {ord.noCutlery && (
                           <p style={{ margin: "4px 0", fontSize: 11, color: "#15803d", fontWeight: 700 }}>
                             🌱 No Cutlery Requested

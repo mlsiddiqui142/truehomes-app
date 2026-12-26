@@ -1152,8 +1152,12 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
         return res.status(409).json({ error: `${dbItem.name} is currently out of stock` });
       }
 
+      const customization = typeof cartItem.customization === 'string'
+        ? cartItem.customization.trim().slice(0, 60)
+        : '';
+
       itemTotal += dbItem.price * qty;
-      verifiedItems.push({ menuItemId: dbItem._id, name: dbItem.name, qty, unitPrice: dbItem.price });
+      verifiedItems.push({ menuItemId: dbItem._id, name: dbItem.name, qty, unitPrice: dbItem.price, ...(customization ? { customization } : {}) });
     }
 
     let discount = 0;
@@ -1217,6 +1221,9 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
       ? req.body.deliveryPreference
       : 'HAND_TO_ME';
     const noCutlery = Boolean(req.body.noCutlery);
+    const scheduledFor = typeof req.body.scheduledFor === 'string'
+      ? req.body.scheduledFor.trim().slice(0, 60)
+      : '';
 
     const rawDest = req.body.destinationLocation;
     const destLat = Number(rawDest?.latitude);
@@ -1253,6 +1260,7 @@ app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
       cookingInstructions,
       deliveryPreference,
       noCutlery,
+      ...(scheduledFor ? { scheduledFor } : {}),
       deliveryOtp,
       statusHistory: [
         {

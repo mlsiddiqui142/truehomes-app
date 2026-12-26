@@ -22,7 +22,8 @@ const orderSchema = new mongoose.Schema(
         menuItemId: mongoose.Schema.Types.ObjectId,
         name: String,
         qty: { type: Number, min: 1, max: 20 },
-        unitPrice: Number
+        unitPrice: Number,
+        customization: { type: String, trim: true, maxlength: 60, default: '' }
       }
     ],
     itemTotal: Number,
@@ -80,6 +81,7 @@ const orderSchema = new mongoose.Schema(
       default: 'HAND_TO_ME'
     },
     noCutlery: { type: Boolean, default: false },
+    scheduledFor: { type: String, trim: true, maxlength: 60, default: '' },
     cancelledAt: { type: Date, default: null },
     deliveryOtp: { type: String, default: null },
     statusHistory: [

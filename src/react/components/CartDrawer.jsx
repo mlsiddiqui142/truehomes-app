@@ -18,6 +18,8 @@ export default function CartDrawer({
   setDeliveryPreference,
   noCutlery,
   setNoCutlery,
+  scheduledFor,
+  setScheduledFor,
   activeOffers = [],
   selectedAddress,
   setSelectedAddress,
@@ -69,7 +71,9 @@ export default function CartDrawer({
           <div className="cart-row" key={item._id} style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
             <div>
               <span style={{ display: "block", fontWeight: 700 }}>{item.name}</span>
-              <small style={{ color: "#64748b" }}>₹{item.price} each</small>
+              <small style={{ color: "#64748b" }}>
+                ₹{item.price} each{item.customization ? ` · ${item.customization}` : ""}
+              </small>
             </div>
             <div className="cart-row-controls">
               <button type="button" className="cart-qty-btn" onClick={() => updateCartItemQty(item._id, -1)}>-</button>
@@ -142,6 +146,27 @@ export default function CartDrawer({
         <input type="checkbox" checked={Boolean(noCutlery)} onChange={(e) => setNoCutlery(e.target.checked)} />
         <span>🌱 Don&apos;t send cutlery, tissues &amp; straws (Save Plastic)</span>
       </label>
+
+      <div className="cart-section-title">Delivery Timing</div>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 10 }}>
+        {[
+          ["", "⚡ Deliver Now"],
+          ["In 1 Hour", "🕒 In 1 Hr"],
+          ["Today 1:00 PM - 1:30 PM", "☀️ Lunch (1 PM)"],
+          ["Today 8:00 PM - 8:30 PM", "🌙 Dinner (8 PM)"],
+          ["Tomorrow 1:00 PM - 1:30 PM", "📅 Tomorrow 1 PM"],
+        ].map(([slotVal, slotLabel]) => (
+          <button
+            key={slotVal || "now"}
+            type="button"
+            className={`tip-pill ${(scheduledFor || "") === slotVal ? "active" : ""}`}
+            style={{ fontSize: 11, padding: "5px 10px" }}
+            onClick={() => setScheduledFor(slotVal)}
+          >
+            {slotLabel}
+          </button>
+        ))}
+      </div>
 
       <div className="cart-section-title">Cooking &amp; Delivery Instructions (Optional)</div>
       <input

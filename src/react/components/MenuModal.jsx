@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 export default function MenuModal({
   activeMenuRestaurant,
@@ -13,6 +13,7 @@ export default function MenuModal({
   setNotice,
   playOrderChime,
 }) {
+  const [spiceChoice, setSpiceChoice] = useState("Medium Spice");
   if (!activeMenuRestaurant) return null;
 
   const filteredDishes = (activeMenuRestaurant.menu || []).filter((d) => {
@@ -63,6 +64,16 @@ export default function MenuModal({
           >
             ★ Bestsellers
           </button>
+          <select
+            aria-label="Spice level preference"
+            value={spiceChoice}
+            onChange={(e) => setSpiceChoice(e.target.value)}
+            style={{ padding: "6px 10px", borderRadius: 999, border: "1px solid #cbd5e1", fontSize: 12, fontWeight: 600, background: "#fff" }}
+          >
+            <option value="Mild Spice">🌶️ Mild</option>
+            <option value="Medium Spice">🌶️🌶️ Medium</option>
+            <option value="Extra Spicy">🌶️🌶️🌶️ Spicy</option>
+          </select>
         </div>
 
         <div className="menu-categories-scroll">
@@ -91,8 +102,8 @@ export default function MenuModal({
                         className="partner-action"
                         style={{ padding: "6px 14px", fontSize: 13, alignSelf: "center" }}
                         onClick={() => {
-                          if (addItem(activeMenuRestaurant, dish)) {
-                            setNotice(`Added ${dish.name} to cart`);
+                          if (addItem(activeMenuRestaurant, { ...dish, customization: spiceChoice })) {
+                            setNotice(`Added ${dish.name} (${spiceChoice}) to cart`);
                             playOrderChime();
                           }
                         }}
