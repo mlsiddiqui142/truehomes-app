@@ -797,5 +797,18 @@ module.exports = function createPlatformRouter({
     }
   });
 
+  // ── 10. Root Admin Production Readiness Status (No Secrets Exposed) ──
+  router.get('/root/system-readiness', requireAuth, requireRootAdmin, (req, res) => {
+    return res.json({
+      nodeEnv: process.env.NODE_ENV || 'development',
+      database: mongoose.connection.readyState === 1,
+      emailOtp: Boolean(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS),
+      smsOtp: Boolean(process.env.TWILIO_ACCOUNT_SID && process.env.TWILIO_AUTH_TOKEN && process.env.TWILIO_PHONE_NUMBER),
+      razorpay: Boolean(process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET),
+      webPush: Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY),
+      rootSecret: Boolean(process.env.ROOT_ADMIN_SECRET_HASH)
+    });
+  });
+
   return router;
 };

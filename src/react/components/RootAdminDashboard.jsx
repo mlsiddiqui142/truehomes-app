@@ -49,6 +49,7 @@ export default function RootAdminDashboard({
   const [ticketDaysFilter, setTicketDaysFilter] = useState("ALL");
   const [auditLogs, setAuditLogs] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
+  const [readiness, setReadiness] = useState(null);
 
   const recordEntities = ["admins", "customers", "kitchen_owners", "delivery_partners", "restaurants", "orders", "payments"];
 
@@ -72,6 +73,8 @@ export default function RootAdminDashboard({
       api(`/api/admin/support/tickets?${qs.toString()}`).then(setSupportTickets).catch(() => {});
     } else if (section === "audit") {
       api("/api/admin/audit-logs").then(setAuditLogs).catch(() => {});
+    } else if (section === "settings") {
+      api("/api/root/system-readiness").then(setReadiness).catch(() => {});
     }
   }, [rootOpen, user?.isRootAdmin, section, recordSearch, recordPage, ticketStatusFilter, ticketCategoryFilter, ticketDaysFilter, liveRefreshTick]);
 
@@ -568,12 +571,42 @@ export default function RootAdminDashboard({
             )}
 
             {/* Remaining info sections */}
-            {["menu", "tracking", "settings"].includes(section) && (
+            {["menu", "tracking"].includes(section) && (
               <div className="admin-form-card">
                 <h3 style={{ margin: "0 0 8px" }}>{section.toUpperCase()}</h3>
                 <p className="muted" style={{ fontSize: 13 }}>
-                  Use the Kitchen &amp; Restaurant Management tab to add/manage menus, Live Order Tracking in the Orders tab, and Root Admin Settings via environment variables (`ROOT_ADMIN_SECRET_HASH`, `SMTP_HOST`, `TWILIO_ACCOUNT_SID`).
+                  Use the Kitchen &amp; Restaurant Management tab to add/manage menus and Live Order Tracking in the Orders tab.
                 </p>
+              </div>
+            )}
+
+            {section === "settings" && (
+              <div className="admin-form-card">
+                <h3 style={{ margin: "0 0 8px" }}>⚙️ Production Environment Readiness</h3>
+                <p className="muted" style={{ fontSize: 13, marginBottom: 12 }}>
+                  Live status of external production integrations configured via environment variables (see <code>.env.example</code>).
+                </p>
+                {readiness ? (
+                  <div style={{ display: "grid", gap: 8 }}>
+                    {[
+                      ["MongoDB Database", readiness.database, "Connected", "Disconnected"],
+                      ["Email OTP (SMTP_HOST / SMTP_USER / SMTP_PASS)", readiness.emailOtp, "Configured (Live SMTP)", "Fallback (devOtpPreview)"],
+                      ["SMS OTP (TWILIO_ACCOUNT_SID / AUTH_TOKEN / PHONE)", readiness.smsOtp, "Configured (Twilio SMS)", "Fallback (devOtpPreview)"],
+                      ["Razorpay Payments (RAZORPAY_KEY_ID / SECRET)", readiness.razorpay, "Configured (Live)", "Simulator Mode"],
+                      ["Web Push (VAPID_PUBLIC_KEY / PRIVATE_KEY)", readiness.webPush, "Configured", "Demo Key"],
+                      ["Root Admin Secret (ROOT_ADMIN_SECRET_HASH)", readiness.rootSecret, "Configured", "Not Set"],
+                    ].map(([label, ok, yesText, noText]) => (
+                      <div key={label} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 12px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0", gap: 10, flexWrap: "wrap" }}>
+                        <span style={{ fontSize: 13, fontWeight: 600 }}>{label}</span>
+                        <span style={{ fontSize: 11, fontWeight: 800, padding: "4px 10px", borderRadius: 999, background: ok ? "#dcfce7" : "#ffedd5", color: ok ? "#15803d" : "#c2410c" }}>
+                          {ok ? `✅ ${yesText}` : `⚠️ ${noText}`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="muted">Loading system readiness…</p>
+                )}
               </div>
             )}
           </div>

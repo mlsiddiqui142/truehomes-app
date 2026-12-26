@@ -19,6 +19,7 @@ const SupportModal = lazy(() => import("./components/SupportModal"));
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
   try {
+    if (localStorage.getItem("truehomes_sound_muted") === "true") return;
     const ctx = new (window.AudioContext || window.webkitAudioContext)();
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -192,6 +193,9 @@ function App() {
   const [liveStreamStatus, setLiveStreamStatus] = useState("connecting");
   const [liveReconnectKey, setLiveReconnectKey] = useState(0);
   const [liveRefreshTick, setLiveRefreshTick] = useState(0);
+  const [soundMuted, setSoundMuted] = useState(() => {
+    try { return localStorage.getItem("truehomes_sound_muted") === "true"; } catch (_) { return false; }
+  });
   const [notice, setNotice] = useState("");
   const [rootMasterOpen, setRootMasterOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -724,6 +728,15 @@ function App() {
       navigator.geolocation.clearWatch(locationWatchId.current);
     }
   }, []);
+
+  function toggleSoundMuted() {
+    setSoundMuted((prev) => {
+      const next = !prev;
+      try { localStorage.setItem("truehomes_sound_muted", String(next)); } catch (_) {}
+      setNotice(next ? "🔕 Order & notification sounds muted" : "🔊 Order & notification sounds enabled");
+      return next;
+    });
+  }
 
   function reconnectLiveStream() {
     setLiveStreamStatus("connecting");
@@ -2157,6 +2170,16 @@ function App() {
                     ? "Reconnecting…"
                     : "Offline"}
             </span>
+          </button>
+          <button
+            type="button"
+            className="desktop-only"
+            onClick={toggleSoundMuted}
+            title={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
+            aria-label={soundMuted ? "Unmute notification sounds" : "Mute notification sounds"}
+            style={{ padding: "6px 10px", fontSize: 13 }}
+          >
+            {soundMuted ? "🔕" : "🔊"}
           </button>
           <button
             type="button"
