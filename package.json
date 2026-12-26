@@ -9,7 +9,8 @@
     "build": "vite build",
     "test": "node --test test.js",
     "test:ui": "node test-interfaces.js",
-    "test:ux": "node test-ux-rigorous.js"
+    "test:ux": "node test-ux-rigorous.js",
+    "test:stress": "node test-zomato-stress.js"
   },
   "dependencies": {
     "@vitejs/plugin-react": "^6.3.0",

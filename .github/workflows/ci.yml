@@ -62,6 +62,11 @@ jobs:
         run: npm test
         timeout-minutes: 5
 
+      - name: Run 10-10-10 Zomato/Swiggy stress tests
+        working-directory: truehomes-app
+        run: npm run test:stress
+        timeout-minutes: 5
+
   lint:
     name: Lint & Type Check
     runs-on: ubuntu-latest
