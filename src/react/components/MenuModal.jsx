@@ -91,9 +91,10 @@ export default function MenuModal({
                         className="partner-action"
                         style={{ padding: "6px 14px", fontSize: 13, alignSelf: "center" }}
                         onClick={() => {
-                          addItem(activeMenuRestaurant, dish);
-                          setNotice(`Added ${dish.name} to cart`);
-                          playOrderChime();
+                          if (addItem(activeMenuRestaurant, dish)) {
+                            setNotice(`Added ${dish.name} to cart`);
+                            playOrderChime();
+                          }
                         }}
                       >
                         + ADD

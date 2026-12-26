@@ -306,7 +306,7 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ orderId: createdOrderId })
     });
-    assert.equal(unauthorizedInitRes.status, 403);
+    assert.equal(unauthorizedInitRes.status, 401);
 
     const badVerify = await fetch(`${BASE_URL}/api/payments/razorpay/verify`, {
       method: 'POST',
@@ -2424,5 +2424,36 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     adminCtrl.abort();
 
     await Restaurant.deleteOne({ _id: createdRest._id });
+  });
+
+  it('34. Blocks unauthenticated users from placing orders or initiating/verifying payments (401)', async () => {
+    const testIp = '10.34.0.1';
+    const orderAttempt = await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Guest User',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida'
+      })
+    });
+    assert.equal(orderAttempt.status, 401);
+
+    const payOrderAttempt = await fetch(`${BASE_URL}/api/payments/razorpay/order`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ orderCode: createdOrderCode })
+    });
+    assert.equal(payOrderAttempt.status, 401);
+
+    const payVerifyAttempt = await fetch(`${BASE_URL}/api/payments/razorpay/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ orderCode: createdOrderCode, simulated: true })
+    });
+    assert.equal(payVerifyAttempt.status, 401);
   });
 });

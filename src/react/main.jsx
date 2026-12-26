@@ -1352,6 +1352,14 @@ function App() {
   }
 
   function addItem(restaurant, dish) {
+    if (!user) {
+      setNotice("Please sign in or sign up to order food.");
+      setActiveMenuRestaurant(null);
+      setCartOpen(false);
+      setAuthMode("login");
+      setAuthOpen(true);
+      return false;
+    }
     setCart((current) => {
       const existing = current.find((item) => item._id === dish._id);
       if (existing) {
@@ -1369,6 +1377,7 @@ function App() {
         },
       ];
     });
+    return true;
   }
 
   function updateCartItemQty(dishId, delta) {
@@ -1626,6 +1635,13 @@ function App() {
   }
 
   async function checkout() {
+    if (!user) {
+      setNotice("Please sign in or sign up before placing an order.");
+      setCartOpen(false);
+      setAuthMode("login");
+      setAuthOpen(true);
+      return;
+    }
     if (!cart.length || isCheckingOutRef.current) return;
     isCheckingOutRef.current = true;
     try {
@@ -1726,6 +1742,9 @@ function App() {
     } catch (_) {}
     localStorage.removeItem("truehomes_token");
     setUser(null);
+    setCart([]);
+    setAppliedCoupon(null);
+    setRiderTip(0);
     setAccountOpen(false);
     setAdminOpen(false);
     setDeliveryOpen(false);
@@ -2478,6 +2497,11 @@ function App() {
         deliveryFee={deliveryFee}
         finalTotal={finalTotal}
         checkout={checkout}
+        openAuthModal={() => {
+          setCartOpen(false);
+          setAuthMode("login");
+          setAuthOpen(true);
+        }}
       />
 
       <AuthModal

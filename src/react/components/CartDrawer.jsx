@@ -33,6 +33,7 @@ export default function CartDrawer({
   deliveryFee,
   finalTotal,
   checkout,
+  openAuthModal,
 }) {
   if (!cartOpen) return null;
 
@@ -213,9 +214,15 @@ export default function CartDrawer({
       </div>
 
       <div className="total"><span>To Pay</span><b>₹{finalTotal}</b></div>
-      <button className="checkout" onClick={checkout}>
-        {paymentMethod === "RAZORPAY" ? `Pay ₹${finalTotal} with Razorpay` : `Place COD Order (₹${finalTotal})`}
-      </button>
+      {!user ? (
+        <button type="button" className="checkout" onClick={openAuthModal}>
+          🔒 Sign in / Sign up to Order
+        </button>
+      ) : (
+        <button className="checkout" onClick={checkout}>
+          {paymentMethod === "RAZORPAY" ? `Pay ₹${finalTotal} with Razorpay` : `Place COD Order (₹${finalTotal})`}
+        </button>
+      )}
     </aside>
   );
 }

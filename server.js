@@ -64,9 +64,9 @@ function canTransitionOrderStatus(currentStatus, nextStatus) {
 }
 
 function canAccessOwnedOrder(req, order) {
-  if (!order.userId) return true;
   if (!req.user) return false;
-  return req.user.role === 'admin' || req.user.id === String(order.userId);
+  if (req.user.role === 'admin') return true;
+  return Boolean(order.userId && req.user.id === String(order.userId));
 }
 
 async function canTrackOrder(req, order) {
@@ -1128,7 +1128,7 @@ app.get('/api/restaurants/:id', async (req, res) => {
   }
 });
 
-app.post('/api/orders', orderLimiter, optionalAuth, async (req, res) => {
+app.post('/api/orders', orderLimiter, requireAuth, async (req, res) => {
   try {
     const { restaurantId, items, couponCode, tip = 0, paymentMethod, customerName, customerPhone, deliveryAddress } = req.body;
 
@@ -1261,7 +1261,7 @@ app.post('/api/orders', orderLimiter, optionalAuth, async (req, res) => {
   }
 });
 
-app.post('/api/payments/razorpay/order', orderLimiter, optionalAuth, async (req, res) => {
+app.post('/api/payments/razorpay/order', orderLimiter, requireAuth, async (req, res) => {
   try {
     const { orderId, orderCode } = req.body;
     const order = mongoose.Types.ObjectId.isValid(orderId)
@@ -1327,7 +1327,7 @@ app.post('/api/payments/razorpay/order', orderLimiter, optionalAuth, async (req,
   }
 });
 
-app.post('/api/payments/razorpay/verify', orderLimiter, optionalAuth, async (req, res) => {
+app.post('/api/payments/razorpay/verify', orderLimiter, requireAuth, async (req, res) => {
   try {
     const { orderId, orderCode, razorpay_order_id, razorpay_payment_id, razorpay_signature, simulated } = req.body;
 
