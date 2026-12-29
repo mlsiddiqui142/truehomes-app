@@ -97,6 +97,16 @@ export default function AdminDashboard({
   reconnectLiveStream,
 }) {
   const [selectedIds, setSelectedIds] = useState([]);
+  const [adminAdsList, setAdminAdsList] = useState([]);
+  const [adBrandName, setAdBrandName] = useState("");
+  const [adTitle, setAdTitle] = useState("");
+  const [adDesc, setAdDesc] = useState("");
+  const [adPlacement, setAdPlacement] = useState("FEED_SPONSORED");
+  const [adCta, setAdCta] = useState("Explore Offer");
+  const [adPromo, setAdPromo] = useState("");
+  const [adUrl, setAdUrl] = useState("");
+  const [adImage, setAdImage] = useState("");
+  const [adBudget, setAdBudget] = useState(5000);
   if (!adminOpen) return null;
 
   const toggleSelectId = (id) => {
@@ -267,6 +277,16 @@ export default function AdminDashboard({
             }}
           >
             ⭐ Reviews ({adminReviews.length})
+          </button>
+          <button
+            type="button"
+            className={`admin-nav-tab ${adminActiveTab === "brand-ads" ? "active" : ""}`}
+            onClick={() => {
+              setAdminActiveTab("brand-ads");
+              api("/api/admin/ads").then(setAdminAdsList).catch(() => {});
+            }}
+          >
+            📢 Brand Ads ({adminAdsList.length})
           </button>
         </div>
 
@@ -801,6 +821,166 @@ export default function AdminDashboard({
                 ))}
               </div>
             )}
+          </div>
+        )}
+
+        {/* TAB: Brand Ads */}
+        {adminActiveTab === "brand-ads" && (
+          <div style={{ display: "grid", gap: 16 }}>
+            <form
+              className="admin-form-card"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                try {
+                  const created = await api("/api/admin/ads", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      brandName: adBrandName,
+                      title: adTitle,
+                      description: adDesc,
+                      placement: adPlacement,
+                      ctaText: adCta,
+                      promoCode: adPromo,
+                      targetUrl: adUrl,
+                      imageUrl: adImage,
+                      budgetInr: Number(adBudget) || 5000,
+                      status: "ACTIVE",
+                    }),
+                  });
+                  setAdminAdsList((prev) => [created, ...prev]);
+                  setAdBrandName("");
+                  setAdTitle("");
+                  setAdDesc("");
+                  setAdPromo("");
+                  setAdUrl("");
+                  setAdImage("");
+                } catch (_) {}
+              }}
+            >
+              <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 800 }}>📢 Publish New Brand Advertisement</h3>
+              <div className="admin-form-grid">
+                <div>
+                  <label>Brand Name *</label>
+                  <input required placeholder="e.g. Coca-Cola" value={adBrandName} onChange={(e) => setAdBrandName(e.target.value)} />
+                </div>
+                <div>
+                  <label>Ad Headline *</label>
+                  <input required placeholder="e.g. Free Drink on Combos" value={adTitle} onChange={(e) => setAdTitle(e.target.value)} />
+                </div>
+                <div>
+                  <label>Placement</label>
+                  <select value={adPlacement} onChange={(e) => setAdPlacement(e.target.value)}>
+                    <option value="HERO_BANNER">Hero Banner</option>
+                    <option value="FEED_SPONSORED">Sponsored Feed</option>
+                    <option value="CART_UPSELL">Cart Upsell</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Budget (₹)</label>
+                  <input type="number" min="0" value={adBudget} onChange={(e) => setAdBudget(Number(e.target.value))} />
+                </div>
+                <div>
+                  <label>CTA Label</label>
+                  <input value={adCta} onChange={(e) => setAdCta(e.target.value)} />
+                </div>
+                <div>
+                  <label>Promo Code (Optional)</label>
+                  <input value={adPromo} onChange={(e) => setAdPromo(e.target.value.toUpperCase())} />
+                </div>
+                <div>
+                  <label>Target URL (Optional)</label>
+                  <input type="url" placeholder="https://..." value={adUrl} onChange={(e) => setAdUrl(e.target.value)} />
+                </div>
+                <div>
+                  <label>Image URL (Optional)</label>
+                  <input type="url" placeholder="https://..." value={adImage} onChange={(e) => setAdImage(e.target.value)} />
+                </div>
+              </div>
+              <div style={{ marginBottom: 10 }}>
+                <label>Description</label>
+                <input placeholder="Short campaign copy…" value={adDesc} onChange={(e) => setAdDesc(e.target.value)} />
+              </div>
+              <button type="submit" className="partner-action">Publish Brand Ad</button>
+            </form>
+
+            <div className="admin-form-card">
+              <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 800 }}>All Brand Campaigns ({adminAdsList.length})</h3>
+              {adminAdsList.length === 0 ? (
+                <p className="muted">No brand campaigns submitted yet.</p>
+              ) : (
+                <div className="admin-order-list">
+                  {adminAdsList.map((ad) => {
+                    const ctr = ad.impressions > 0 ? ((ad.clicks / ad.impressions) * 100).toFixed(1) : "0.0";
+                    return (
+                      <article key={ad._id} className="admin-order">
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                          <strong>{ad.brandName} — {ad.title}</strong>
+                          <span className="coupon-badge">{ad.placement} · {ad.status}</span>
+                        </div>
+                        <p className="muted" style={{ fontSize: 12, margin: "4px 0" }}>
+                          Budget: ₹{ad.budgetInr || 0} · Views: {ad.impressions || 0} · Clicks: {ad.clicks || 0} · CTR: {ctr}%
+                          {ad.advertiserEmail ? ` · Contact: ${ad.advertiserEmail}` : ""}
+                        </p>
+                        <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginTop: 8 }}>
+                          {ad.status !== "ACTIVE" && (
+                            <button
+                              type="button"
+                              className="partner-action"
+                              style={{ padding: "4px 10px", fontSize: 11, background: "#059669" }}
+                              onClick={async () => {
+                                const upd = await api(`/api/admin/ads/${ad._id}`, { method: "PATCH", body: JSON.stringify({ status: "ACTIVE" }) });
+                                setAdminAdsList((prev) => prev.map((x) => (x._id === ad._id ? upd : x)));
+                              }}
+                            >
+                              Approve / Activate
+                            </button>
+                          )}
+                          {ad.status === "ACTIVE" && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              style={{ padding: "4px 10px", fontSize: 11 }}
+                              onClick={async () => {
+                                const upd = await api(`/api/admin/ads/${ad._id}`, { method: "PATCH", body: JSON.stringify({ status: "PAUSED" }) });
+                                setAdminAdsList((prev) => prev.map((x) => (x._id === ad._id ? upd : x)));
+                              }}
+                            >
+                              Pause
+                            </button>
+                          )}
+                          {ad.status === "PENDING" && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              style={{ padding: "4px 10px", fontSize: 11, color: "#b45309" }}
+                              onClick={async () => {
+                                const upd = await api(`/api/admin/ads/${ad._id}`, { method: "PATCH", body: JSON.stringify({ status: "REJECTED" }) });
+                                setAdminAdsList((prev) => prev.map((x) => (x._id === ad._id ? upd : x)));
+                              }}
+                            >
+                              Reject
+                            </button>
+                          )}
+                          {user?.isRootAdmin && (
+                            <button
+                              type="button"
+                              className="ghost-btn"
+                              style={{ padding: "4px 10px", fontSize: 11, color: "#dc2626", borderColor: "#fecaca" }}
+                              onClick={async () => {
+                                await api(`/api/admin/ads/${ad._id}`, { method: "DELETE" });
+                                setAdminAdsList((prev) => prev.filter((x) => x._id !== ad._id));
+                              }}
+                            >
+                              🗑️ Delete
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

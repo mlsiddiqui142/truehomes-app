@@ -2825,4 +2825,65 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     const remaining = await Order.countDocuments({ _id: { $in: [o1._id, o2._id] } });
     assert.equal(remaining, 0);
   });
+
+  it('43. Brand Advertising: external inquiry, admin approval, active listing, impression/click tracking & Root-only deletion', async () => {
+    const testIp = '10.43.0.1';
+    const inqRes = await fetch(`${BASE_URL}/api/ads/inquire`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        brandName: 'Amul Beverages',
+        title: 'Chilled Lassi @ ₹25',
+        description: 'Cool down with every meal',
+        placement: 'HERO_BANNER',
+        budgetInr: 15000,
+        ctaText: 'Try Now',
+        promoCode: 'AMUL25',
+        advertiserName: 'Brand Lead',
+        advertiserEmail: 'ads@amul.test'
+      })
+    });
+    assert.equal(inqRes.status, 201);
+    const { ad } = await inqRes.json();
+    assert.equal(ad.status, 'PENDING');
+
+    const beforeActive = await (await fetch(`${BASE_URL}/api/ads/active`, { headers: { 'X-Forwarded-For': testIp } })).json();
+    assert.ok(!beforeActive.some((x) => x._id === ad._id));
+
+    const approveRes = await fetch(`${BASE_URL}/api/admin/ads/${ad._id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ status: 'ACTIVE' })
+    });
+    assert.equal(approveRes.status, 200);
+
+    const afterActive = await (await fetch(`${BASE_URL}/api/ads/active`, { headers: { 'X-Forwarded-For': testIp } })).json();
+    assert.ok(afterActive.some((x) => x._id === ad._id));
+
+    await fetch(`${BASE_URL}/api/ads/${ad._id}/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ event: 'impression' })
+    });
+    const clickRes = await fetch(`${BASE_URL}/api/ads/${ad._id}/track`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ event: 'click' })
+    });
+    const tracked = await clickRes.json();
+    assert.equal(tracked.impressions, 1);
+    assert.equal(tracked.clicks, 1);
+
+    const custDelAttempt = await fetch(`${BASE_URL}/api/admin/ads/${ad._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(custDelAttempt.status, 403);
+
+    const rootDelRes = await fetch(`${BASE_URL}/api/admin/ads/${ad._id}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp }
+    });
+    assert.equal(rootDelRes.status, 200);
+  });
 });

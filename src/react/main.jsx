@@ -15,6 +15,7 @@ const ReviewModal = lazy(() => import("./components/ReviewModal"));
 const RestaurantReviewsModal = lazy(() => import("./components/RestaurantReviewsModal"));
 const RootAdminDashboard = lazy(() => import("./components/RootAdminDashboard"));
 const SupportModal = lazy(() => import("./components/SupportModal"));
+const BrandAdModal = lazy(() => import("./components/BrandAdModal"));
 
 // Web Audio synthesizer chime for status updates & notifications
 function playOrderChime() {
@@ -282,6 +283,8 @@ function App() {
   const [noCutlery, setNoCutlery] = useState(false);
   const [scheduledFor, setScheduledFor] = useState("");
   const [activeOffers, setActiveOffers] = useState([]);
+  const [brandAds, setBrandAds] = useState([]);
+  const [brandAdModalOpen, setBrandAdModalOpen] = useState(false);
   const [menuBestsellerOnly, setMenuBestsellerOnly] = useState(false);
   const [confirmDeleteModal, setConfirmDeleteModal] = useState(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -834,7 +837,36 @@ function App() {
   // Universal Live Updates SSE stream for ALL users (Admin, Root Admin, Kitchen Owner, Delivery Partner, Customer & Guest)
   useEffect(() => {
     api("/api/coupons/active").then((list) => { if (Array.isArray(list)) setActiveOffers(list); }).catch(() => {});
+    api("/api/ads/active").then((list) => {
+      if (Array.isArray(list)) {
+        setBrandAds(list);
+        list.slice(0, 6).forEach((ad) => {
+          fetch(`/api/ads/${ad._id}/track`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ event: "impression" }),
+          }).catch(() => {});
+        });
+      }
+    }).catch(() => {});
   }, []);
+
+  function handleBrandAdClick(ad) {
+    if (!ad?._id) return;
+    fetch(`/api/ads/${ad._id}/track`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event: "click" }),
+    }).catch(() => {});
+    if (ad.promoCode) {
+      setCouponInput(ad.promoCode);
+      navigator.clipboard?.writeText(ad.promoCode).catch(() => {});
+      setNotice(`Sponsored promo ${ad.promoCode} copied! Apply in Cart.`);
+    }
+    if (ad.targetUrl) {
+      window.open(ad.targetUrl, "_blank", "noopener,noreferrer");
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -885,8 +917,12 @@ function App() {
                 continue;
               }
 
-              if (evt.type === "restaurant_updated") {
+              if (evt.type === "restaurant_updated" || evt.type === "ad_updated") {
                 setLiveRefreshTick((t) => t + 1);
+                if (evt.type === "ad_updated") {
+                  api("/api/ads/active").then((list) => { if (Array.isArray(list)) setBrandAds(list); }).catch(() => {});
+                  continue;
+                }
                 api("/api/restaurants")
                   .then((list) => {
                     if (Array.isArray(list)) {
@@ -2363,6 +2399,9 @@ function App() {
             <span className="veg-icon">🌱</span>
             <span>{globalVegOnly ? "Veg Only ON" : "Veg Only"}</span>
           </button>
+          <button type="button" className="desktop-only" onClick={() => setBrandAdModalOpen(true)}>
+            📢 Advertise
+          </button>
           <button type="button" className="desktop-only" onClick={() => setTrackerOpen(true)}>
             Track Order
           </button>
@@ -2634,6 +2673,47 @@ function App() {
           </select>
         </div>
 
+        {brandAds.filter((a) => a.placement !== "CART_UPSELL").length > 0 && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, margin: "10px 0 14px" }}>
+            {brandAds.filter((a) => a.placement !== "CART_UPSELL").map((ad) => (
+              <div
+                key={ad._id}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  gap: 12,
+                  padding: "12px 14px",
+                  borderRadius: 14,
+                  background: ad.placement === "HERO_BANNER" ? "linear-gradient(135deg, #fff7ed, #ffedd5)" : "#f8fafc",
+                  border: "1px solid #fed7aa",
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  {ad.imageUrl && (
+                    <img src={ad.imageUrl} alt={ad.brandName} style={{ width: 46, height: 46, borderRadius: 10, objectFit: "cover" }} />
+                  )}
+                  <div>
+                    <span style={{ fontSize: 10, fontWeight: 800, color: "#9a3412", textTransform: "uppercase" }}>
+                      Sponsored · {ad.brandName}
+                    </span>
+                    <div style={{ fontSize: 14, fontWeight: 800 }}>{ad.title}</div>
+                    {ad.description && <div className="muted" style={{ fontSize: 12 }}>{ad.description}</div>}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="partner-action"
+                  style={{ whiteSpace: "nowrap", padding: "7px 12px", fontSize: 12 }}
+                  onClick={() => handleBrandAdClick(ad)}
+                >
+                  {ad.ctaText || "Explore"}
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
         <section className="grid">
           {filteredRestaurants
             .map((restaurant) => (
@@ -2738,6 +2818,8 @@ function App() {
         scheduledFor={scheduledFor}
         setScheduledFor={setScheduledFor}
         activeOffers={activeOffers}
+        cartAds={brandAds.filter((a) => a.placement === "CART_UPSELL")}
+        onAdClick={handleBrandAdClick}
         selectedAddress={selectedAddress}
         setSelectedAddress={setSelectedAddress}
         destinationCoords={destinationCoords}
@@ -3063,6 +3145,14 @@ function App() {
         setNotice={setNotice}
         liveStreamStatus={liveStreamStatus}
         reconnectLiveStream={reconnectLiveStream}
+      />
+
+      <BrandAdModal
+        open={brandAdModalOpen}
+        setOpen={setBrandAdModalOpen}
+        api={api}
+        setNotice={setNotice}
+        user={user}
       />
 
       {/* Swiggy/Zomato/Zepto-style Profile & Address Manager Modal */}

@@ -15,6 +15,7 @@ const SupportTicket = require('../models/SupportTicket');
 const Notification = require('../models/Notification');
 const OtpRecord = require('../models/OtpRecord');
 const WalletTransaction = require('../models/WalletTransaction');
+const BrandAd = require('../models/BrandAd');
 
 const RESTAURANT_TEMPLATES = [
   {
@@ -952,6 +953,180 @@ module.exports = function createPlatformRouter({
       });
     } catch (err) {
       return res.status(500).json({ error: 'Bulk delete failed' });
+    }
+  });
+
+  // ── 12. Brand Advertising & Sponsored Placements ──
+  const sanitizeAdUrl = (raw) => {
+    const val = String(raw || '').trim();
+    if (!val) return '';
+    try {
+      const parsed = new URL(val);
+      if (['http:', 'https:'].includes(parsed.protocol)) return val.slice(0, 300);
+    } catch (_) { }
+    return '';
+  };
+
+  router.get('/ads/active', async (req, res) => {
+    try {
+      const filter = { status: 'ACTIVE' };
+      if (req.query.placement && ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(String(req.query.placement))) {
+        filter.placement = String(req.query.placement);
+      }
+      const ads = await BrandAd.find(filter).sort({ createdAt: -1 }).limit(12).lean();
+      return res.json(ads);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load active brand ads' });
+    }
+  });
+
+  router.post('/ads/inquire', async (req, res) => {
+    try {
+      const brandName = String(req.body?.brandName || '').trim().slice(0, 80);
+      const title = String(req.body?.title || '').trim().slice(0, 120);
+      const description = String(req.body?.description || '').trim().slice(0, 240);
+      const advertiserName = String(req.body?.advertiserName || '').trim().slice(0, 80);
+      const advertiserEmail = String(req.body?.advertiserEmail || '').trim().toLowerCase().slice(0, 120);
+      const advertiserPhone = String(req.body?.advertiserPhone || '').trim().slice(0, 20);
+      const placement = ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)
+        ? req.body.placement
+        : 'FEED_SPONSORED';
+      const budgetInr = Math.min(10000000, Math.max(500, Number(req.body?.budgetInr) || 5000));
+
+      if (brandName.length < 2 || title.length < 4) {
+        return res.status(400).json({ error: 'Brand name and campaign headline are required' });
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(advertiserEmail)) {
+        return res.status(400).json({ error: 'Valid contact email is required' });
+      }
+
+      const ad = await BrandAd.create({
+        brandName,
+        title,
+        description,
+        imageUrl: sanitizeImageUrl(req.body?.imageUrl),
+        ctaText: String(req.body?.ctaText || 'Explore Offer').trim().slice(0, 30) || 'Explore Offer',
+        targetUrl: sanitizeAdUrl(req.body?.targetUrl),
+        promoCode: String(req.body?.promoCode || '').trim().toUpperCase().slice(0, 30),
+        placement,
+        budgetInr,
+        status: 'PENDING',
+        advertiserName: advertiserName || brandName,
+        advertiserEmail,
+        advertiserPhone
+      });
+
+      broadcastPlatformEvent('ad_updated', { action: 'submitted', adId: String(ad._id) });
+      return res.status(201).json({
+        message: 'Campaign submitted! Our Admin team will review and activate it shortly.',
+        ad
+      });
+    } catch (err) {
+      return res.status(400).json({ error: err.message || 'Could not submit brand ad inquiry' });
+    }
+  });
+
+  router.post('/ads/:id/track', async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid ad ID' });
+      }
+      const ev = req.body?.event === 'click' ? 'clicks' : 'impressions';
+      const updated = await BrandAd.findByIdAndUpdate(
+        req.params.id,
+        { $inc: { [ev]: 1 } },
+        { new: true }
+      ).select('impressions clicks').lean();
+      if (!updated) return res.status(404).json({ error: 'Ad not found' });
+      return res.json(updated);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to track ad event' });
+    }
+  });
+
+  router.get('/admin/ads', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const ads = await BrandAd.find().sort({ createdAt: -1 }).lean();
+      return res.json(ads);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to load brand ads' });
+    }
+  });
+
+  router.post('/admin/ads', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      const brandName = String(req.body?.brandName || '').trim().slice(0, 80);
+      const title = String(req.body?.title || '').trim().slice(0, 120);
+      if (brandName.length < 2 || title.length < 4) {
+        return res.status(400).json({ error: 'Brand name and headline are required' });
+      }
+      const placement = ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)
+        ? req.body.placement
+        : 'FEED_SPONSORED';
+      const status = ['PENDING', 'ACTIVE', 'PAUSED', 'REJECTED'].includes(req.body?.status)
+        ? req.body.status
+        : 'ACTIVE';
+
+      const ad = await BrandAd.create({
+        brandName,
+        title,
+        description: String(req.body?.description || '').trim().slice(0, 240),
+        imageUrl: sanitizeImageUrl(req.body?.imageUrl),
+        ctaText: String(req.body?.ctaText || 'Explore Offer').trim().slice(0, 30) || 'Explore Offer',
+        targetUrl: sanitizeAdUrl(req.body?.targetUrl),
+        promoCode: String(req.body?.promoCode || '').trim().toUpperCase().slice(0, 30),
+        placement,
+        budgetInr: Math.min(10000000, Math.max(0, Number(req.body?.budgetInr) || 5000)),
+        status,
+        advertiserName: String(req.body?.advertiserName || req.user.name || 'Admin').trim().slice(0, 80),
+        advertiserEmail: String(req.body?.advertiserEmail || req.user.email || '').trim().toLowerCase().slice(0, 120),
+        submittedByUserId: req.user.id
+      });
+      await recordAudit(req, 'CREATE_BRAND_AD', 'BrandAd', ad._id, `Created "${ad.brandName}" (${ad.placement})`);
+      broadcastPlatformEvent('ad_updated', { action: 'created', adId: String(ad._id) });
+      return res.status(201).json(ad);
+    } catch (err) {
+      return res.status(400).json({ error: err.message || 'Failed to create brand ad' });
+    }
+  });
+
+  router.patch('/admin/ads/:id', requireAuth, requireAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid ad ID' });
+      }
+      const update = {};
+      if (['PENDING', 'ACTIVE', 'PAUSED', 'REJECTED'].includes(req.body?.status)) {
+        update.status = req.body.status;
+      }
+      if (['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)) {
+        update.placement = req.body.placement;
+      }
+      if (typeof req.body?.title === 'string' && req.body.title.trim().length >= 4) {
+        update.title = req.body.title.trim().slice(0, 120);
+      }
+      const updated = await BrandAd.findByIdAndUpdate(req.params.id, update, { new: true });
+      if (!updated) return res.status(404).json({ error: 'Brand ad not found' });
+      await recordAudit(req, 'UPDATE_BRAND_AD', 'BrandAd', updated._id, `Updated "${updated.brandName}" status=${updated.status}`);
+      broadcastPlatformEvent('ad_updated', { action: 'updated', adId: String(updated._id) });
+      return res.json(updated);
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to update brand ad' });
+    }
+  });
+
+  router.delete('/admin/ads/:id', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({ error: 'Invalid ad ID' });
+      }
+      const deleted = await BrandAd.findByIdAndDelete(req.params.id);
+      if (!deleted) return res.status(404).json({ error: 'Brand ad not found' });
+      await recordAudit(req, 'ROOT_DELETE_BRAND_AD', 'BrandAd', deleted._id, `Deleted brand ad "${deleted.brandName}"`);
+      broadcastPlatformEvent('ad_updated', { action: 'deleted', adId: String(deleted._id) });
+      return res.json({ message: `Brand ad "${deleted.brandName}" deleted`, adId: deleted._id });
+    } catch (err) {
+      return res.status(500).json({ error: 'Failed to delete brand ad' });
     }
   });
 

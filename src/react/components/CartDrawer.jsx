@@ -21,6 +21,8 @@ export default function CartDrawer({
   scheduledFor,
   setScheduledFor,
   activeOffers = [],
+  cartAds = [],
+  onAdClick,
   selectedAddress,
   setSelectedAddress,
   destinationCoords,
@@ -320,6 +322,22 @@ export default function CartDrawer({
       </div>
 
       <div className="total"><span>To Pay</span><b>₹{finalTotal}</b></div>
+      {cartAds.length > 0 && (
+        <div style={{ margin: "8px 0 10px", padding: "8px 10px", borderRadius: 10, background: "#fff7ed", border: "1px solid #fed7aa", fontSize: 12 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8 }}>
+            <span style={{ fontSize: 10, fontWeight: 800, color: "#9a3412", textTransform: "uppercase" }}>Sponsored · {cartAds[0].brandName}</span>
+            <button
+              type="button"
+              className="ghost-btn"
+              style={{ padding: "2px 8px", fontSize: 11 }}
+              onClick={() => onAdClick?.(cartAds[0])}
+            >
+              {cartAds[0].ctaText || "Explore"}
+            </button>
+          </div>
+          <div style={{ fontWeight: 700, marginTop: 2 }}>{cartAds[0].title}</div>
+        </div>
+      )}
       {!user ? (
         <button type="button" className="checkout" onClick={openAuthModal}>
           🔒 Sign in / Sign up to Order

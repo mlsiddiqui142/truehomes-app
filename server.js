@@ -3549,8 +3549,8 @@ app.get('/api/live/stream', optionalAuth, async (req, res) => {
     const role = req.user?.role || 'guest';
     const userId = req.user?.id ? String(req.user.id) : '';
 
-    if (evt.type === 'restaurant_updated') {
-      if (role === 'kitchen_owner') await refreshOwnerKitchens();
+    if (evt.type === 'restaurant_updated' || evt.type === 'ad_updated') {
+      if (evt.type === 'restaurant_updated' && role === 'kitchen_owner') await refreshOwnerKitchens();
       return send(evt);
     }
 
