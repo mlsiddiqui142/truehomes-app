@@ -2890,4 +2890,37 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     });
     assert.equal(rootDelRes.status, 200);
   });
+
+  it('44. Automatically selects a matching cuisine image when adding a restaurant without a custom image URL', async () => {
+    const testIp = '10.44.0.1';
+    const pizzaRes = await fetch(`${BASE_URL}/api/admin/restaurants`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Auto Pizza Spot',
+        cuisines: ['Pizza', 'Italian'],
+        deliveryTime: 25,
+        costForTwo: 400
+      })
+    });
+    assert.equal(pizzaRes.status, 201);
+    const pizzaRest = await pizzaRes.json();
+    assert.equal(pizzaRest.image, 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=800&q=80');
+
+    const biryaniRes = await fetch(`${BASE_URL}/api/admin/restaurants`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        name: 'Auto Biryani House',
+        cuisines: ['Biryani', 'Mughlai'],
+        deliveryTime: 30,
+        costForTwo: 450
+      })
+    });
+    assert.equal(biryaniRes.status, 201);
+    const biryaniRest = await biryaniRes.json();
+    assert.equal(biryaniRest.image, 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&q=80');
+
+    await Restaurant.deleteMany({ _id: { $in: [pizzaRest._id, biryaniRest._id] } });
+  });
 });

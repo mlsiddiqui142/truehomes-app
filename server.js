@@ -537,8 +537,30 @@ function escapeRegex(text) {
   return text.replace(/[-[\]{}()*+?.,\\^$|#\s]/g, '\\$&');
 }
 
-function sanitizeImageUrl(url) {
-  const fallback = 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80';
+const CUISINE_IMAGE_MAP = [
+  { keywords: ['biryani', 'mughlai', 'kebab', 'awadhi', 'hyderabadi'], url: 'https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=800&q=80' },
+  { keywords: ['pizza', 'italian', 'pasta', 'woodfired'], url: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=800&q=80' },
+  { keywords: ['burger', 'fast food', 'fries', 'smash', 'sandwich', 'wrap'], url: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=800&q=80' },
+  { keywords: ['south indian', 'dosa', 'idli', 'vada', 'uttapam', 'dakshin'], url: 'https://images.unsplash.com/photo-1630383249896-424e482df921?w=800&q=80' },
+  { keywords: ['chinese', 'asian', 'noodles', 'hakka', 'momos', 'wok', 'dragon', 'manchurian'], url: 'https://images.unsplash.com/photo-1585032226651-759b368d7246?w=800&q=80' },
+  { keywords: ['thali', 'north indian', 'homestyle', 'paneer', 'dal', 'rasoi', 'curry', 'indian'], url: 'https://images.unsplash.com/photo-1546833999-b9f581a1996d?w=800&q=80' },
+  { keywords: ['dessert', 'bakery', 'cake', 'pastry', 'waffle', 'ice cream', 'sweet', 'gulab'], url: 'https://images.unsplash.com/photo-1551024601-bec78aea704b?w=800&q=80' },
+  { keywords: ['cafe', 'coffee', 'tea', 'chai', 'latte', 'shake', 'beverage'], url: 'https://images.unsplash.com/photo-1509042239860-f550ce710b93?w=800&q=80' },
+  { keywords: ['healthy', 'salad', 'bowl', 'keto', 'protein'], url: 'https://images.unsplash.com/photo-1512621776951-a57141f2eefd?w=800&q=80' }
+];
+
+function getCuisineImageUrl(cuisines, name = '') {
+  const haystack = `${Array.isArray(cuisines) ? cuisines.join(' ') : String(cuisines || '')} ${String(name || '')}`.toLowerCase();
+  for (const entry of CUISINE_IMAGE_MAP) {
+    if (entry.keywords.some((kw) => haystack.includes(kw))) {
+      return entry.url;
+    }
+  }
+  return 'https://images.unsplash.com/photo-1504674900247-0877df9cc836?w=800&q=80';
+}
+
+function sanitizeImageUrl(url, cuisines = '', name = '') {
+  const fallback = getCuisineImageUrl(cuisines, name);
   if (typeof url !== 'string') return fallback;
   const trimmed = url.trim();
   return /^https:\/\/[^\s]+$/i.test(trimmed) ? trimmed.slice(0, 500) : fallback;
@@ -2478,7 +2500,7 @@ app.post('/api/admin/restaurants', requireAuth, requireAdmin, async (req, res) =
       offerText: typeof req.body.offerText === 'string' ? req.body.offerText.trim().slice(0, 40) : 'FLAT ₹100 OFF',
       location: typeof req.body.location === 'string' ? req.body.location.trim().slice(0, 80) : 'Indirapuram, Ghaziabad',
       fssai: typeof req.body.fssai === 'string' ? req.body.fssai.replace(/[^0-9]/g, '').slice(0, 14) : '12723055000999',
-      image: sanitizeImageUrl(req.body.image),
+      image: sanitizeImageUrl(req.body.image, cuisines, name),
       menu: []
     });
 
@@ -2977,7 +2999,7 @@ app.post('/api/kitchen/my', requireAuth, requireKitchenOwner, async (req, res) =
       deliveryTime: Math.min(90, Math.max(10, Number(req.body.deliveryTime) || 30)),
       costForTwo: Math.min(5000, Math.max(50, Number(req.body.costForTwo) || 350)),
       location,
-      image: sanitizeImageUrl(req.body.image),
+      image: sanitizeImageUrl(req.body.image, cuisines, name),
       isPureVeg: Boolean(req.body.isPureVeg),
       ownerId: req.user.id,
       approvalStatus: 'pending',
@@ -3088,7 +3110,7 @@ app.patch('/api/kitchen/my/settings', requireAuth, requireKitchenOwner, async (r
       restaurant.offerText = req.body.offerText.trim().slice(0, 40);
     }
     if (typeof req.body.image === 'string' && req.body.image.trim()) {
-      restaurant.image = sanitizeImageUrl(req.body.image);
+      restaurant.image = sanitizeImageUrl(req.body.image, restaurant.cuisines, restaurant.name);
     }
     await restaurant.save();
     broadcastPlatformEvent('restaurant_updated', { action: 'settings_updated', restaurantId: String(restaurant._id) });

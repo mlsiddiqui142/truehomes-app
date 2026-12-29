@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { getCuisineImageUrl } from "../utils/cuisineImages";
 
 export default function AdminDashboard({
   adminOpen,
@@ -548,8 +549,20 @@ export default function AdminDashboard({
                   <input placeholder="e.g. Indirapuram, Ghaziabad" value={newKitchenLocation} onChange={(e) => setNewKitchenLocation(e.target.value)} />
                 </div>
                 <div>
-                  <label>Cover Image URL (optional)</label>
-                  <input placeholder="https://..." value={newKitchenImage} onChange={(e) => setNewKitchenImage(e.target.value)} />
+                  <label>Cover Image URL (optional — auto-fetched from cuisine)</label>
+                  <input placeholder="Leave blank to auto-fetch for cuisine" value={newKitchenImage} onChange={(e) => setNewKitchenImage(e.target.value)} />
+                  {(newKitchenCuisines || newKitchenName || newKitchenImage) && (
+                    <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+                      <img
+                        src={/^https:\/\//i.test(newKitchenImage.trim()) ? newKitchenImage.trim() : getCuisineImageUrl(newKitchenCuisines, newKitchenName)}
+                        alt="Cuisine preview"
+                        style={{ width: 52, height: 38, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1" }}
+                      />
+                      <span className="muted" style={{ fontSize: 11 }}>
+                        {/^https:\/\//i.test(newKitchenImage.trim()) ? "Custom cover image" : "✨ Auto-matched cuisine photo"}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
               <button type="submit" className="partner-action" style={{ padding: "8px 20px" }}>

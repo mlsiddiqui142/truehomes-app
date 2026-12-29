@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import { getCuisineImageUrl } from "../utils/cuisineImages";
 
 export default function KitchenPortal({
   kitchenOpen,
@@ -192,8 +193,20 @@ export default function KitchenPortal({
                 <input type="number" min="50" max="5000" value={onboardCost} onChange={(e) => setOnboardCost(e.target.value)} />
               </div>
               <div>
-                <label>Cover Image URL (optional)</label>
-                <input placeholder="https://..." value={onboardImage} onChange={(e) => setOnboardImage(e.target.value)} />
+                <label>Cover Image URL (optional — auto-fetched from cuisine)</label>
+                <input placeholder="Leave blank to auto-fetch for cuisine" value={onboardImage} onChange={(e) => setOnboardImage(e.target.value)} />
+                {(onboardCuisines || onboardName || onboardImage) && (
+                  <div style={{ display: "flex", alignItems: "center", gap: 8, marginTop: 6 }}>
+                    <img
+                      src={/^https:\/\//i.test(onboardImage.trim()) ? onboardImage.trim() : getCuisineImageUrl(onboardCuisines, onboardName)}
+                      alt="Cuisine preview"
+                      style={{ width: 52, height: 38, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1" }}
+                    />
+                    <span className="muted" style={{ fontSize: 11 }}>
+                      {/^https:\/\//i.test(onboardImage.trim()) ? "Custom cover image" : "✨ Auto-matched cuisine photo"}
+                    </span>
+                  </div>
+                )}
               </div>
               <div>
                 <label>First Signature Dish (optional)</label>

@@ -449,7 +449,7 @@ module.exports = function createPlatformRouter({
         costForTwo: Math.min(5000, Math.max(50, Number(req.body.costForTwo) || tpl?.costForTwo || 350)),
         location: String(req.body.location || 'Indirapuram, Ghaziabad').trim().slice(0, 80),
         offerText: String(req.body.offerText || tpl?.offerText || 'FLAT ₹100 OFF').trim().slice(0, 40),
-        image: sanitizeImageUrl(req.body.image),
+        image: sanitizeImageUrl(req.body.image, cuisines, name),
         approvalStatus: 'approved',
         isOpen: req.body.isOpen !== false,
         menu
