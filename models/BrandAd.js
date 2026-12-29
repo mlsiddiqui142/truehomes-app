@@ -11,8 +11,14 @@ const brandAdSchema = new mongoose.Schema(
     promoCode: { type: String, trim: true, uppercase: true, maxlength: 30, default: '' },
     placement: {
       type: String,
-      enum: ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'],
+      enum: ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL', 'SEARCH_SPONSORED', 'TRACKER_JOURNEY', 'DEAL_OF_THE_DAY'],
       default: 'FEED_SPONSORED'
+    },
+    targetKeywords: { type: [String], default: [] },
+    daypart: {
+      type: String,
+      enum: ['ALL', 'LUNCH', 'DINNER'],
+      default: 'ALL'
     },
     budgetInr: { type: Number, min: 0, max: 10000000, default: 5000 },
     status: {

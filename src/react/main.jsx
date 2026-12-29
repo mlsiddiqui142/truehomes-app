@@ -2673,46 +2673,65 @@ function App() {
           </select>
         </div>
 
-        {brandAds.filter((a) => a.placement !== "CART_UPSELL").length > 0 && (
-          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, margin: "10px 0 14px" }}>
-            {brandAds.filter((a) => a.placement !== "CART_UPSELL").map((ad) => (
-              <div
-                key={ad._id}
-                style={{
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  gap: 12,
-                  padding: "12px 14px",
-                  borderRadius: 14,
-                  background: ad.placement === "HERO_BANNER" ? "linear-gradient(135deg, #fff7ed, #ffedd5)" : "#f8fafc",
-                  border: "1px solid #fed7aa",
-                }}
-              >
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                  {ad.imageUrl && (
-                    <img src={ad.imageUrl} alt={ad.brandName} style={{ width: 46, height: 46, borderRadius: 10, objectFit: "cover" }} />
-                  )}
-                  <div>
-                    <span style={{ fontSize: 10, fontWeight: 800, color: "#9a3412", textTransform: "uppercase" }}>
-                      Sponsored · {ad.brandName}
-                    </span>
-                    <div style={{ fontSize: 14, fontWeight: 800 }}>{ad.title}</div>
-                    {ad.description && <div className="muted" style={{ fontSize: 12 }}>{ad.description}</div>}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  className="partner-action"
-                  style={{ whiteSpace: "nowrap", padding: "7px 12px", fontSize: 12 }}
-                  onClick={() => handleBrandAdClick(ad)}
+        {(() => {
+          const hour = new Date().getHours();
+          const currentDaypart = hour >= 11 && hour < 16 ? "LUNCH" : hour >= 18 && hour <= 23 ? "DINNER" : "OFFPEAK";
+          const q = (search || selectedCuisineFilter || "").trim().toLowerCase();
+          const visibleAds = brandAds.filter((a) => {
+            if (a.daypart && a.daypart !== "ALL" && a.daypart !== currentDaypart) return false;
+            if (a.placement === "SEARCH_SPONSORED") {
+              if (!q || q === "all") return false;
+              const kws = Array.isArray(a.targetKeywords) ? a.targetKeywords : [];
+              return kws.length === 0 || kws.some((k) => q.includes(k) || k.includes(q));
+            }
+            return ["HERO_BANNER", "DEAL_OF_THE_DAY", "FEED_SPONSORED"].includes(a.placement);
+          });
+          if (!visibleAds.length) return null;
+          return (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(260px, 1fr))", gap: 10, margin: "10px 0 14px" }}>
+              {visibleAds.map((ad) => (
+                <div
+                  key={ad._id}
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    gap: 12,
+                    padding: "12px 14px",
+                    borderRadius: 14,
+                    background: ad.placement === "DEAL_OF_THE_DAY"
+                      ? "linear-gradient(135deg, #fef2f2, #fee2e2)"
+                      : ad.placement === "HERO_BANNER"
+                        ? "linear-gradient(135deg, #fff7ed, #ffedd5)"
+                        : "#f8fafc",
+                    border: "1px solid #fed7aa",
+                  }}
                 >
-                  {ad.ctaText || "Explore"}
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+                  <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                    {ad.imageUrl && (
+                      <img src={ad.imageUrl} alt={ad.brandName} style={{ width: 46, height: 46, borderRadius: 10, objectFit: "cover" }} />
+                    )}
+                    <div>
+                      <span style={{ fontSize: 10, fontWeight: 800, color: "#9a3412", textTransform: "uppercase" }}>
+                        {ad.placement === "DEAL_OF_THE_DAY" ? "⚡ Deal of the Day" : ad.placement === "SEARCH_SPONSORED" ? "🔍 Brand on Search" : "Sponsored"} · {ad.brandName}
+                      </span>
+                      <div style={{ fontSize: 14, fontWeight: 800 }}>{ad.title}</div>
+                      {ad.description && <div className="muted" style={{ fontSize: 12 }}>{ad.description}</div>}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="partner-action"
+                    style={{ whiteSpace: "nowrap", padding: "7px 12px", fontSize: 12 }}
+                    onClick={() => handleBrandAdClick(ad)}
+                  >
+                    {ad.ctaText || "Explore"}
+                  </button>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         <section className="grid">
           {filteredRestaurants
@@ -3054,6 +3073,8 @@ function App() {
         liveStreamStatus={liveStreamStatus}
         reconnectLiveStream={reconnectLiveStream}
         liveRefreshTick={liveRefreshTick}
+        trackerAds={brandAds.filter((a) => a.placement === "TRACKER_JOURNEY")}
+        onAdClick={handleBrandAdClick}
       />
 
       {/* Full Categorized Restaurant Menu Modal */}
@@ -3135,6 +3156,8 @@ function App() {
         liveStreamStatus={liveStreamStatus}
         reconnectLiveStream={reconnectLiveStream}
         liveRefreshTick={liveRefreshTick}
+        trackerAds={brandAds.filter((a) => a.placement === "TRACKER_JOURNEY")}
+        onAdClick={handleBrandAdClick}
       />
 
       <SupportModal

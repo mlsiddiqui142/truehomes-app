@@ -967,13 +967,20 @@ module.exports = function createPlatformRouter({
     return '';
   };
 
+  const VALID_PLACEMENTS = ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL', 'SEARCH_SPONSORED', 'TRACKER_JOURNEY', 'DEAL_OF_THE_DAY'];
+  const VALID_DAYPARTS = ['ALL', 'LUNCH', 'DINNER'];
+  const parseKeywords = (raw) => {
+    const arr = Array.isArray(raw) ? raw : String(raw || '').split(',');
+    return arr.map((k) => String(k).trim().toLowerCase().slice(0, 30)).filter(Boolean).slice(0, 10);
+  };
+
   router.get('/ads/active', async (req, res) => {
     try {
       const filter = { status: 'ACTIVE' };
-      if (req.query.placement && ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(String(req.query.placement))) {
+      if (req.query.placement && VALID_PLACEMENTS.includes(String(req.query.placement))) {
         filter.placement = String(req.query.placement);
       }
-      const ads = await BrandAd.find(filter).sort({ createdAt: -1 }).limit(12).lean();
+      const ads = await BrandAd.find(filter).sort({ createdAt: -1 }).limit(20).lean();
       return res.json(ads);
     } catch (err) {
       return res.status(500).json({ error: 'Failed to load active brand ads' });
@@ -988,9 +995,11 @@ module.exports = function createPlatformRouter({
       const advertiserName = String(req.body?.advertiserName || '').trim().slice(0, 80);
       const advertiserEmail = String(req.body?.advertiserEmail || '').trim().toLowerCase().slice(0, 120);
       const advertiserPhone = String(req.body?.advertiserPhone || '').trim().slice(0, 20);
-      const placement = ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)
+      const placement = VALID_PLACEMENTS.includes(req.body?.placement)
         ? req.body.placement
         : 'FEED_SPONSORED';
+      const daypart = VALID_DAYPARTS.includes(req.body?.daypart) ? req.body.daypart : 'ALL';
+      const targetKeywords = parseKeywords(req.body?.targetKeywords);
       const budgetInr = Math.min(10000000, Math.max(500, Number(req.body?.budgetInr) || 5000));
 
       if (brandName.length < 2 || title.length < 4) {
@@ -1009,6 +1018,8 @@ module.exports = function createPlatformRouter({
         targetUrl: sanitizeAdUrl(req.body?.targetUrl),
         promoCode: String(req.body?.promoCode || '').trim().toUpperCase().slice(0, 30),
         placement,
+        daypart,
+        targetKeywords,
         budgetInr,
         status: 'PENDING',
         advertiserName: advertiserName || brandName,
@@ -1060,9 +1071,11 @@ module.exports = function createPlatformRouter({
       if (brandName.length < 2 || title.length < 4) {
         return res.status(400).json({ error: 'Brand name and headline are required' });
       }
-      const placement = ['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)
+      const placement = VALID_PLACEMENTS.includes(req.body?.placement)
         ? req.body.placement
         : 'FEED_SPONSORED';
+      const daypart = VALID_DAYPARTS.includes(req.body?.daypart) ? req.body.daypart : 'ALL';
+      const targetKeywords = parseKeywords(req.body?.targetKeywords);
       const status = ['PENDING', 'ACTIVE', 'PAUSED', 'REJECTED'].includes(req.body?.status)
         ? req.body.status
         : 'ACTIVE';
@@ -1076,6 +1089,8 @@ module.exports = function createPlatformRouter({
         targetUrl: sanitizeAdUrl(req.body?.targetUrl),
         promoCode: String(req.body?.promoCode || '').trim().toUpperCase().slice(0, 30),
         placement,
+        daypart,
+        targetKeywords,
         budgetInr: Math.min(10000000, Math.max(0, Number(req.body?.budgetInr) || 5000)),
         status,
         advertiserName: String(req.body?.advertiserName || req.user.name || 'Admin').trim().slice(0, 80),
@@ -1099,8 +1114,11 @@ module.exports = function createPlatformRouter({
       if (['PENDING', 'ACTIVE', 'PAUSED', 'REJECTED'].includes(req.body?.status)) {
         update.status = req.body.status;
       }
-      if (['HERO_BANNER', 'FEED_SPONSORED', 'CART_UPSELL'].includes(req.body?.placement)) {
+      if (VALID_PLACEMENTS.includes(req.body?.placement)) {
         update.placement = req.body.placement;
+      }
+      if (VALID_DAYPARTS.includes(req.body?.daypart)) {
+        update.daypart = req.body.daypart;
       }
       if (typeof req.body?.title === 'string' && req.body.title.trim().length >= 4) {
         update.title = req.body.title.trim().slice(0, 120);

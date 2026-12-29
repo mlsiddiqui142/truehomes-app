@@ -2835,7 +2835,9 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
         brandName: 'Amul Beverages',
         title: 'Chilled Lassi @ ₹25',
         description: 'Cool down with every meal',
-        placement: 'HERO_BANNER',
+        placement: 'SEARCH_SPONSORED',
+        daypart: 'DINNER',
+        targetKeywords: ['lassi', 'biryani'],
         budgetInr: 15000,
         ctaText: 'Try Now',
         promoCode: 'AMUL25',
@@ -2846,6 +2848,8 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     assert.equal(inqRes.status, 201);
     const { ad } = await inqRes.json();
     assert.equal(ad.status, 'PENDING');
+    assert.equal(ad.daypart, 'DINNER');
+    assert.deepEqual(ad.targetKeywords, ['lassi', 'biryani']);
 
     const beforeActive = await (await fetch(`${BASE_URL}/api/ads/active`, { headers: { 'X-Forwarded-For': testIp } })).json();
     assert.ok(!beforeActive.some((x) => x._id === ad._id));

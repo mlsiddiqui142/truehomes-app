@@ -52,6 +52,8 @@ export default function OrderTrackerModal({
   liveStreamStatus = "offline",
   reconnectLiveStream,
   liveRefreshTick = 0,
+  trackerAds = [],
+  onAdClick,
 }) {
   const [autoOrder, setAutoOrder] = useState(null);
   const [autoLoading, setAutoLoading] = useState(false);
@@ -270,6 +272,25 @@ export default function OrderTrackerModal({
                   🛵 Rider is on the way (Live GPS)
                 </p>
                 <LiveDeliveryMap order={displayOrder} />
+              </div>
+            )}
+
+            {trackerAds.length > 0 && (
+              <div style={{ marginTop: 12, padding: "10px 12px", borderRadius: 12, background: "#f8fafc", border: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10 }}>
+                <div>
+                  <span style={{ fontSize: 10, fontWeight: 800, color: "#9a3412", textTransform: "uppercase" }}>
+                    Sponsored While You Wait · {trackerAds[0].brandName}
+                  </span>
+                  <div style={{ fontSize: 13, fontWeight: 700 }}>{trackerAds[0].title}</div>
+                </div>
+                <button
+                  type="button"
+                  className="partner-action"
+                  style={{ padding: "5px 10px", fontSize: 11, whiteSpace: "nowrap" }}
+                  onClick={() => onAdClick?.(trackerAds[0])}
+                >
+                  {trackerAds[0].ctaText || "Explore"}
+                </button>
               </div>
             )}
           </div>

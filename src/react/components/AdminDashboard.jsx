@@ -102,6 +102,8 @@ export default function AdminDashboard({
   const [adTitle, setAdTitle] = useState("");
   const [adDesc, setAdDesc] = useState("");
   const [adPlacement, setAdPlacement] = useState("FEED_SPONSORED");
+  const [adDaypart, setAdDaypart] = useState("ALL");
+  const [adKeywords, setAdKeywords] = useState("");
   const [adCta, setAdCta] = useState("Explore Offer");
   const [adPromo, setAdPromo] = useState("");
   const [adUrl, setAdUrl] = useState("");
@@ -839,6 +841,8 @@ export default function AdminDashboard({
                       title: adTitle,
                       description: adDesc,
                       placement: adPlacement,
+                      daypart: adDaypart,
+                      targetKeywords: adKeywords,
                       ctaText: adCta,
                       promoCode: adPromo,
                       targetUrl: adUrl,
@@ -870,10 +874,25 @@ export default function AdminDashboard({
                 <div>
                   <label>Placement</label>
                   <select value={adPlacement} onChange={(e) => setAdPlacement(e.target.value)}>
-                    <option value="HERO_BANNER">Hero Banner</option>
-                    <option value="FEED_SPONSORED">Sponsored Feed</option>
-                    <option value="CART_UPSELL">Cart Upsell</option>
+                    <option value="HERO_BANNER">🏆 Hero Banner</option>
+                    <option value="DEAL_OF_THE_DAY">⚡ Deal of the Day</option>
+                    <option value="SEARCH_SPONSORED">🔍 Brand on Search</option>
+                    <option value="FEED_SPONSORED">🍽️ In-Feed Native Card</option>
+                    <option value="CART_UPSELL">🛒 Cart Upsell</option>
+                    <option value="TRACKER_JOURNEY">🛵 Order Tracker Journey</option>
                   </select>
+                </div>
+                <div>
+                  <label>Dayparting</label>
+                  <select value={adDaypart} onChange={(e) => setAdDaypart(e.target.value)}>
+                    <option value="ALL">All Day</option>
+                    <option value="LUNCH">Lunch Peak</option>
+                    <option value="DINNER">Dinner Peak</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Keywords (Optional)</label>
+                  <input placeholder="biryani, pizza, cold drink" value={adKeywords} onChange={(e) => setAdKeywords(e.target.value)} />
                 </div>
                 <div>
                   <label>Budget (₹)</label>

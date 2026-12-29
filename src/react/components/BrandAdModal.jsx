@@ -5,6 +5,8 @@ export default function BrandAdModal({ open, setOpen, api, setNotice, user }) {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [placement, setPlacement] = useState("FEED_SPONSORED");
+  const [daypart, setDaypart] = useState("ALL");
+  const [targetKeywords, setTargetKeywords] = useState("");
   const [budgetInr, setBudgetInr] = useState(5000);
   const [ctaText, setCtaText] = useState("Explore Offer");
   const [targetUrl, setTargetUrl] = useState("");
@@ -28,6 +30,8 @@ export default function BrandAdModal({ open, setOpen, api, setNotice, user }) {
           title,
           description,
           placement,
+          daypart,
+          targetKeywords,
           budgetInr: Number(budgetInr) || 5000,
           ctaText,
           targetUrl,
@@ -93,9 +97,24 @@ export default function BrandAdModal({ open, setOpen, api, setNotice, user }) {
               <label>Placement Slot</label>
               <select value={placement} onChange={(e) => setPlacement(e.target.value)}>
                 <option value="HERO_BANNER">🏆 Hero Banner (Top of App)</option>
-                <option value="FEED_SPONSORED">🍽️ Sponsored Feed Card</option>
+                <option value="DEAL_OF_THE_DAY">⚡ Deal of the Day Strip</option>
+                <option value="SEARCH_SPONSORED">🔍 Brand on Search (Keyword Triggered)</option>
+                <option value="FEED_SPONSORED">🍽️ In-Feed Native Card</option>
                 <option value="CART_UPSELL">🛒 Cart Checkout Upsell</option>
+                <option value="TRACKER_JOURNEY">🛵 Order Tracker Journey Card</option>
               </select>
+            </div>
+            <div>
+              <label>Meal-Time Dayparting</label>
+              <select value={daypart} onChange={(e) => setDaypart(e.target.value)}>
+                <option value="ALL">🕒 All Day</option>
+                <option value="LUNCH">☀️ Lunch Peak (12 PM – 3 PM)</option>
+                <option value="DINNER">🌙 Dinner Peak (6:30 PM – 10:30 PM)</option>
+              </select>
+            </div>
+            <div>
+              <label>Target Search Keywords (Comma separated)</label>
+              <input placeholder="e.g. biryani, dessert, coke" value={targetKeywords} onChange={(e) => setTargetKeywords(e.target.value)} />
             </div>
             <div>
               <label>Campaign Budget (₹)</label>
