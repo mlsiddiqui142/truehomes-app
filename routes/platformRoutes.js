@@ -870,5 +870,90 @@ module.exports = function createPlatformRouter({
     });
   });
 
+  // ── 11. Root Admin Bulk Delete (Select Multiple / Select All) ──
+  router.post('/root/bulk-delete', requireAuth, requireRootAdmin, async (req, res) => {
+    try {
+      const entity = String(req.body?.entity || '').toLowerCase();
+      const rawIds = Array.isArray(req.body?.ids) ? req.body.ids : [];
+      const validIds = [...new Set(rawIds.map(String))].filter((id) => mongoose.Types.ObjectId.isValid(id)).slice(0, 100);
+      if (!validIds.length) {
+        return res.status(400).json({ error: 'Select at least one valid record to delete' });
+      }
+
+      let deletedCount = 0;
+      let deletedIds = [];
+
+      if (['users', 'admins', 'customers', 'kitchen_owners', 'delivery_partners'].includes(entity)) {
+        const targets = await User.find({
+          _id: { $in: validIds, $ne: req.user.id },
+          isRootAdmin: { $ne: true }
+        }).select('_id').lean();
+        deletedIds = targets.map((t) => String(t._id));
+        if (deletedIds.length) {
+          const objIds = deletedIds.map((id) => new mongoose.Types.ObjectId(id));
+          await User.deleteMany({ _id: { $in: objIds } });
+          await Promise.all([
+            WalletTransaction.deleteMany({ userId: { $in: objIds } }),
+            Notification.deleteMany({ userId: { $in: objIds } }),
+            SupportTicket.deleteMany({ userId: { $in: objIds } }),
+            Review.deleteMany({ userId: { $in: objIds } }),
+            Order.deleteMany({ userId: { $in: objIds } }),
+            Restaurant.updateMany({ ownerId: { $in: objIds } }, { $set: { ownerId: null } })
+          ]);
+          deletedCount = deletedIds.length;
+          broadcastPlatformEvent('user_updated', { action: 'bulk_deleted', count: deletedCount });
+        }
+      } else if (['orders', 'payments'].includes(entity)) {
+        const targets = await Order.find({ _id: { $in: validIds } }).select('_id orderCode userId restaurantId assignedPartnerId').lean();
+        deletedIds = targets.map((t) => String(t._id));
+        if (deletedIds.length) {
+          await Order.deleteMany({ _id: { $in: deletedIds } });
+          deletedCount = deletedIds.length;
+          targets.forEach((t) => {
+            broadcastPlatformEvent('order_deleted', {
+              orderId: String(t._id),
+              orderCode: t.orderCode,
+              userId: t.userId ? String(t.userId) : null,
+              restaurantId: t.restaurantId ? String(t.restaurantId) : null,
+              assignedPartnerId: t.assignedPartnerId ? String(t.assignedPartnerId) : null
+            });
+          });
+        }
+      } else if (entity === 'restaurants') {
+        const targets = await Restaurant.find({ _id: { $in: validIds } }).select('_id').lean();
+        deletedIds = targets.map((t) => String(t._id));
+        if (deletedIds.length) {
+          await Restaurant.deleteMany({ _id: { $in: deletedIds } });
+          deletedCount = deletedIds.length;
+          broadcastPlatformEvent('restaurant_updated', { action: 'bulk_deleted', count: deletedCount });
+        }
+      } else if (entity === 'tickets') {
+        const targets = await SupportTicket.find({ _id: { $in: validIds } }).select('_id').lean();
+        deletedIds = targets.map((t) => String(t._id));
+        if (deletedIds.length) {
+          await SupportTicket.deleteMany({ _id: { $in: deletedIds } });
+          deletedCount = deletedIds.length;
+          broadcastPlatformEvent('support_updated', { action: 'bulk_deleted', count: deletedCount });
+        }
+      } else if (entity === 'audit_logs') {
+        const result = await AuditLog.deleteMany({ _id: { $in: validIds } });
+        deletedCount = result.deletedCount || 0;
+        deletedIds = validIds;
+      } else {
+        return res.status(400).json({ error: 'Unsupported bulk delete entity' });
+      }
+
+      await recordAudit(req, 'ROOT_BULK_DELETE', entity, deletedIds.join(',').slice(0, 120), `Bulk deleted ${deletedCount} ${entity} records`);
+      return res.json({
+        message: `Permanently deleted ${deletedCount} ${entity.replace('_', ' ')} record(s)`,
+        deletedCount,
+        entity,
+        deletedIds
+      });
+    } catch (err) {
+      return res.status(500).json({ error: 'Bulk delete failed' });
+    }
+  });
+
   return router;
 };

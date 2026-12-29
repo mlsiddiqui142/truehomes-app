@@ -2051,6 +2051,32 @@ function App() {
     });
   }
 
+  function bulkDeleteAdminRecords(entity, ids, onCleared) {
+    if (!ids?.length) return;
+    setConfirmDeleteModal({
+      title: `Permanently Delete ${ids.length} Selected ${entity.replace("_", " ")}?`,
+      message: `Are you sure you want to permanently delete ${ids.length} selected record(s)? This action cannot be undone.`,
+      confirmLabel: `Yes, Delete (${ids.length})`,
+      onConfirm: async () => {
+        const res = await api("/api/root/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ entity, ids }),
+        });
+        const removed = new Set((res.deletedIds || ids).map(String));
+        if (entity === "orders") {
+          setAdminOrders((prev) => prev.filter((o) => !removed.has(String(o._id))));
+        } else if (entity === "restaurants") {
+          setRestaurants((prev) => prev.filter((r) => !removed.has(String(r._id))));
+        } else {
+          setAdminUsersList((prev) => prev.filter((u) => !removed.has(String(u._id))));
+          setAdminAdminsList((prev) => prev.filter((a) => !removed.has(String(a._id))));
+        }
+        setNotice(res.message || `Deleted ${res.deletedCount} record(s)`);
+        if (onCleared) onCleared();
+      },
+    });
+  }
+
   function deleteAdminUser(userObj) {
     setConfirmDeleteModal({
       title: `Permanently Delete ${userObj.name || userObj.email}?`,
@@ -2873,6 +2899,7 @@ function App() {
         cancelAdminOrder={cancelAdminOrder}
         deleteAdminOrder={deleteAdminOrder}
         deleteAdminUser={deleteAdminUser}
+        bulkDeleteAdminRecords={bulkDeleteAdminRecords}
         LiveDeliveryMap={LiveDeliveryMap}
         api={api}
         openRootMasterSuite={() => {

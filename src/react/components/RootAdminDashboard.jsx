@@ -50,6 +50,37 @@ export default function RootAdminDashboard({
   const [auditLogs, setAuditLogs] = useState([]);
   const [replyDrafts, setReplyDrafts] = useState({});
   const [readiness, setReadiness] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
+
+  function toggleSelectId(id) {
+    const sid = String(id);
+    setSelectedIds((prev) => (prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid]));
+  }
+
+  function toggleSelectAll(ids) {
+    const cleanIds = ids.map(String);
+    const allSelected = cleanIds.length > 0 && cleanIds.every((id) => selectedIds.includes(id));
+    setSelectedIds(allSelected ? [] : cleanIds);
+  }
+
+  function confirmBulkDelete(entity, ids, onDone) {
+    if (!ids.length) return;
+    setConfirmDeleteModal({
+      title: `Permanently Delete ${ids.length} Selected Record(s)?`,
+      message: `Are you sure you want to delete ${ids.length} selected ${entity.replace("_", " ")} record(s)? This action cannot be undone.`,
+      confirmLabel: `Yes, Delete (${ids.length})`,
+      onConfirm: async () => {
+        const res = await api("/api/root/bulk-delete", {
+          method: "POST",
+          body: JSON.stringify({ entity, ids }),
+        });
+        setSelectedIds([]);
+        setNotice(res.message || `Deleted ${res.deletedCount} records`);
+        if (onDone) onDone(res.deletedIds || ids);
+        api("/api/root/analytics").then(setAnalytics).catch(() => {});
+      },
+    });
+  }
 
   const recordEntities = ["admins", "customers", "kitchen_owners", "delivery_partners", "restaurants", "orders", "payments"];
 
@@ -198,6 +229,7 @@ export default function RootAdminDashboard({
                 onClick={() => {
                   setSection(key);
                   setRecordPage(1);
+                  setSelectedIds([]);
                 }}
               >
                 {label}
@@ -359,15 +391,57 @@ export default function RootAdminDashboard({
                   </button>
                 </div>
 
+                <div style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center", flexWrap: "wrap", background: "#f8fafc", padding: "6px 10px", borderRadius: 10, border: "1px solid #e2e8f0" }}>
+                  {(() => {
+                    const selectable = (records.items || []).filter((it) => !it.isRootAdmin).map((it) => String(it._id));
+                    const allChecked = selectable.length > 0 && selectable.every((id) => selectedIds.includes(id));
+                    return (
+                      <>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                          <input type="checkbox" checked={allChecked} onChange={() => toggleSelectAll(selectable)} style={{ width: "auto" }} />
+                          Select All ({selectable.length})
+                        </label>
+                        {selectedIds.length > 0 && (
+                          <button
+                            type="button"
+                            className="danger-confirm-btn"
+                            style={{ padding: "4px 10px", fontSize: 11 }}
+                            onClick={() => confirmBulkDelete(section, selectedIds, (delIds) => {
+                              setRecords((prev) => ({
+                                ...prev,
+                                items: (prev.items || []).filter((x) => !delIds.includes(String(x._id))),
+                                total: Math.max(0, prev.total - delIds.length)
+                              }));
+                            })}
+                          >
+                            🗑️ Delete Selected ({selectedIds.length})
+                          </button>
+                        )}
+                      </>
+                    );
+                  })()}
+                </div>
+
                 <div className="admin-order-list" style={{ maxHeight: 380, overflowY: "auto" }}>
                   {(records.items || []).map((item) => (
                     <article key={item._id} className="admin-order" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                      <div>
-                        <strong>{item.orderCode || item.name || item.email}</strong>
-                        <div className="muted" style={{ fontSize: 12 }}>
-                          {item.email && `${item.email} · ${item.role || ""}`}
-                          {item.cuisines && `${item.cuisines.join(", ")} · ${item.location}`}
-                          {item.grandTotal !== undefined && `₹${item.grandTotal} · ${item.status} (${item.paymentMethod})`}
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        {!item.isRootAdmin && (
+                          <input
+                            type="checkbox"
+                            aria-label={`Select ${item.orderCode || item.name || item.email}`}
+                            checked={selectedIds.includes(String(item._id))}
+                            onChange={() => toggleSelectId(item._id)}
+                            style={{ width: "auto", cursor: "pointer" }}
+                          />
+                        )}
+                        <div>
+                          <strong>{item.orderCode || item.name || item.email}</strong>
+                          <div className="muted" style={{ fontSize: 12 }}>
+                            {item.email && `${item.email} · ${item.role || ""}`}
+                            {item.cuisines && `${item.cuisines.join(", ")} · ${item.location}`}
+                            {item.grandTotal !== undefined && `₹${item.grandTotal} · ${item.status} (${item.paymentMethod})`}
+                          </div>
                         </div>
                       </div>
                       {!item.isRootAdmin && (
@@ -468,14 +542,47 @@ export default function RootAdminDashboard({
                     <option value="30">Last 30 Days</option>
                   </select>
                 </div>
+                {supportTickets.length > 0 && (
+                  <div style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center", flexWrap: "wrap", background: "#f8fafc", padding: "6px 10px", borderRadius: 10, border: "1px solid #e2e8f0" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={supportTickets.length > 0 && supportTickets.every((t) => selectedIds.includes(String(t._id)))}
+                        onChange={() => toggleSelectAll(supportTickets.map((t) => t._id))}
+                        style={{ width: "auto" }}
+                      />
+                      Select All ({supportTickets.length})
+                    </label>
+                    {selectedIds.length > 0 && (
+                      <button
+                        type="button"
+                        className="danger-confirm-btn"
+                        style={{ padding: "4px 10px", fontSize: 11 }}
+                        onClick={() => confirmBulkDelete("tickets", selectedIds, (delIds) => {
+                          setSupportTickets((prev) => prev.filter((t) => !delIds.includes(String(t._id))));
+                        })}
+                      >
+                        🗑️ Delete Selected ({selectedIds.length})
+                      </button>
+                    )}
+                  </div>
+                )}
                 <div className="admin-order-list" style={{ maxHeight: 380, overflowY: "auto" }}>
                   {supportTickets.length === 0 ? (
                     <p className="muted">No support tickets found.</p>
                   ) : (
                     supportTickets.map((t) => (
                       <article key={t._id} className="admin-order">
-                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6 }}>
-                          <strong>{t.ticketCode} · {t.subject}</strong>
+                        <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(String(t._id))}
+                              onChange={() => toggleSelectId(t._id)}
+                              style={{ width: "auto" }}
+                            />
+                            <strong>{t.ticketCode} · {t.subject}</strong>
+                          </label>
                           <span className="coupon-badge">{t.category} · {t.status}</span>
                         </div>
                         <p style={{ fontSize: 12, margin: "4px 0" }}><b>Customer:</b> {t.customerName} ({t.customerEmail}) {t.orderCode ? `· Order ${t.orderCode}` : ""}</p>
@@ -562,14 +669,48 @@ export default function RootAdminDashboard({
 
             {/* Audit Logs */}
             {section === "audit" && (
-              <div className="admin-order-list" style={{ maxHeight: 420, overflowY: "auto" }}>
-                {auditLogs.length === 0 ? (
-                  <p className="muted">No audit entries recorded yet.</p>
-                ) : (
-                  auditLogs.map((l) => (
-                    <article key={l._id} className="admin-order">
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8 }}>
-                        <strong>{l.action}</strong>
+              <div>
+                {auditLogs.length > 0 && (
+                  <div style={{ display: "flex", gap: 8, marginBottom: 8, alignItems: "center", flexWrap: "wrap", background: "#f8fafc", padding: "6px 10px", borderRadius: 10, border: "1px solid #e2e8f0" }}>
+                    <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+                      <input
+                        type="checkbox"
+                        checked={auditLogs.length > 0 && auditLogs.every((l) => selectedIds.includes(String(l._id)))}
+                        onChange={() => toggleSelectAll(auditLogs.map((l) => l._id))}
+                        style={{ width: "auto" }}
+                      />
+                      Select All ({auditLogs.length})
+                    </label>
+                    {selectedIds.length > 0 && (
+                      <button
+                        type="button"
+                        className="danger-confirm-btn"
+                        style={{ padding: "4px 10px", fontSize: 11 }}
+                        onClick={() => confirmBulkDelete("audit_logs", selectedIds, (delIds) => {
+                          setAuditLogs((prev) => prev.filter((l) => !delIds.includes(String(l._id))));
+                        })}
+                      >
+                        🗑️ Delete Selected ({selectedIds.length})
+                      </button>
+                    )}
+                  </div>
+                )}
+                <div className="admin-order-list" style={{ maxHeight: 420, overflowY: "auto" }}>
+                  {auditLogs.length === 0 ? (
+                    <p className="muted">No audit entries recorded yet.</p>
+                  ) : (
+                    auditLogs.map((l) => (
+                      <article key={l._id} className="admin-order">
+                        <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12, gap: 8, alignItems: "center" }}>
+                          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(String(l._id))}
+                              onChange={() => toggleSelectId(l._id)}
+                              style={{ width: "auto" }}
+                            />
+                            <strong>{l.action}</strong>
+                          </label>
                         <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
                           <span className="muted">{new Date(l.createdAt).toLocaleString()}</span>
                           <button
@@ -590,6 +731,7 @@ export default function RootAdminDashboard({
                     </article>
                   ))
                 )}
+                </div>
               </div>
             )}
 

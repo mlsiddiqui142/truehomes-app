@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 
 export default function AdminDashboard({
   adminOpen,
@@ -90,12 +90,50 @@ export default function AdminDashboard({
   cancelAdminOrder,
   deleteAdminOrder,
   deleteAdminUser,
+  bulkDeleteAdminRecords,
   LiveDeliveryMap,
   api,
   openRootMasterSuite,
   reconnectLiveStream,
 }) {
+  const [selectedIds, setSelectedIds] = useState([]);
   if (!adminOpen) return null;
+
+  const toggleSelectId = (id) => {
+    const sid = String(id);
+    setSelectedIds((prev) => (prev.includes(sid) ? prev.filter((x) => x !== sid) : [...prev, sid]));
+  };
+
+  const toggleSelectAll = (ids) => {
+    const clean = ids.map(String);
+    const allChecked = clean.length > 0 && clean.every((id) => selectedIds.includes(id));
+    setSelectedIds(allChecked ? [] : clean);
+  };
+
+  const renderBulkBar = (entity, ids) => {
+    if (!user?.isRootAdmin || !bulkDeleteAdminRecords || ids.length === 0) return null;
+    const clean = ids.map(String);
+    const allChecked = clean.length > 0 && clean.every((id) => selectedIds.includes(id));
+    const selectedInTab = clean.filter((id) => selectedIds.includes(id));
+    return (
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, flexWrap: "wrap", background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 10, padding: "6px 12px", marginBottom: 10 }}>
+        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+          <input type="checkbox" checked={allChecked} onChange={() => toggleSelectAll(clean)} style={{ width: "auto" }} />
+          Select All ({clean.length})
+        </label>
+        {selectedInTab.length > 0 && (
+          <button
+            type="button"
+            className="danger-confirm-btn"
+            style={{ padding: "4px 12px", fontSize: 11 }}
+            onClick={() => bulkDeleteAdminRecords(entity, selectedInTab, () => setSelectedIds([]))}
+          >
+            🗑️ Delete Selected ({selectedInTab.length})
+          </button>
+        )}
+      </div>
+    );
+  };
 
   const totalPendingApps = partnerApplications.length + pendingKitchenOwners.length + pendingKitchens.length;
 
@@ -272,13 +310,28 @@ export default function AdminDashboard({
             {adminUsersList.length === 0 ? (
               <p className="muted">No users found.</p>
             ) : (
-              adminUsersList
-                .filter((u) => adminUserFilter === "all" || u.role === adminUserFilter)
-                .map((u) => (
-                  <div key={u._id} className="admin-user-card">
-                    <div className="admin-user-header">
-                      <div className="admin-user-info">
-                        {u.avatar ? (
+              <>
+                {renderBulkBar(
+                  "users",
+                  adminUsersList
+                    .filter((u) => (adminUserFilter === "all" || u.role === adminUserFilter) && !u.isRootAdmin)
+                    .map((u) => u._id)
+                )}
+                {adminUsersList
+                  .filter((u) => adminUserFilter === "all" || u.role === adminUserFilter)
+                  .map((u) => (
+                    <div key={u._id} className="admin-user-card">
+                      <div className="admin-user-header">
+                        <div className="admin-user-info">
+                          {user?.isRootAdmin && !u.isRootAdmin && (
+                            <input
+                              type="checkbox"
+                              checked={selectedIds.includes(String(u._id))}
+                              onChange={() => toggleSelectId(u._id)}
+                              style={{ width: "auto", cursor: "pointer" }}
+                            />
+                          )}
+                          {u.avatar ? (
                           <img src={u.avatar} alt="" className="admin-user-avatar" />
                         ) : (
                           <span className="admin-user-avatar">{u.name?.charAt(0).toUpperCase() || "U"}</span>
@@ -337,7 +390,8 @@ export default function AdminDashboard({
                       </div>
                     </div>
                   </div>
-                ))
+                ))}
+              </>
             )}
           </div>
         )}
@@ -357,10 +411,19 @@ export default function AdminDashboard({
 
             <div className="admin-form-card">
               <h3 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 800 }}>System Administrators ({adminAdminsList.length})</h3>
+              {renderBulkBar("admins", adminAdminsList.filter((a) => !a.isRootAdmin).map((a) => a._id))}
               {adminAdminsList.map((adm) => (
                 <div key={adm._id} className="admin-user-card" style={{ borderLeft: adm.isRootAdmin ? "4px solid #db2777" : "4px solid #ea580c" }}>
                   <div className="admin-user-header">
                     <div className="admin-user-info">
+                      {user?.isRootAdmin && !adm.isRootAdmin && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(String(adm._id))}
+                          onChange={() => toggleSelectId(adm._id)}
+                          style={{ width: "auto", cursor: "pointer" }}
+                        />
+                      )}
                       <span className="admin-user-avatar" style={{ background: adm.isRootAdmin ? "#be185d" : "#ea580c" }}>
                         {adm.isRootAdmin ? "👑" : "🛡️"}
                       </span>
@@ -474,6 +537,7 @@ export default function AdminDashboard({
 
             <div className="admin-form-card">
               <h3 style={{ margin: "0 0 10px", fontSize: 15, fontWeight: 800 }}>Live Restaurants ({restaurants.length})</h3>
+              {renderBulkBar("restaurants", restaurants.map((r) => r._id))}
               <div style={{ display: "grid", gap: 8, maxHeight: 260, overflowY: "auto" }}>
                 {restaurants.map((r) => (
                   <div
@@ -489,9 +553,19 @@ export default function AdminDashboard({
                       background: "#f8fafc"
                     }}
                   >
-                    <div>
-                      <strong>{r.name}</strong>
-                      <div className="muted" style={{ fontSize: 12 }}>{(r.cuisines || []).join(", ")} · {r.location}</div>
+                    <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                      {user?.isRootAdmin && (
+                        <input
+                          type="checkbox"
+                          checked={selectedIds.includes(String(r._id))}
+                          onChange={() => toggleSelectId(r._id)}
+                          style={{ width: "auto", cursor: "pointer" }}
+                        />
+                      )}
+                      <div>
+                        <strong>{r.name}</strong>
+                        <div className="muted" style={{ fontSize: 12 }}>{(r.cuisines || []).join(", ")} · {r.location}</div>
+                      </div>
                     </div>
                     {user?.isRootAdmin && (
                       <button
@@ -798,15 +872,27 @@ export default function AdminDashboard({
               {adminStreamStatus === "live" ? "No orders found." : "Loading orders…"}
             </p>
           ) : (
-            <div className="admin-order-list">
-              {adminOrders.map((order) => (
-                <article className="admin-order" key={order._id}>
-                  <div>
-                    <strong>{order.orderCode}</strong>
-                    <span className={`order-status ${String(order.status).toLowerCase()}`}>
-                      {order.status} · {order.paymentStatus}
-                    </span>
-                  </div>
+            <div>
+              {renderBulkBar("orders", adminOrders.map((o) => o._id))}
+              <div className="admin-order-list">
+                {adminOrders.map((order) => (
+                  <article className="admin-order" key={order._id}>
+                    <div>
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                        {user?.isRootAdmin && (
+                          <input
+                            type="checkbox"
+                            checked={selectedIds.includes(String(order._id))}
+                            onChange={() => toggleSelectId(order._id)}
+                            style={{ width: "auto" }}
+                          />
+                        )}
+                        <strong>{order.orderCode}</strong>
+                      </label>
+                      <span className={`order-status ${String(order.status).toLowerCase()}`}>
+                        {order.status} · {order.paymentStatus}
+                      </span>
+                    </div>
                   <p><b>Customer:</b> {order.customerName || "Not provided"}</p>
                   <p><b>Phone:</b> {order.customerPhone || "Not provided"}</p>
                   <p><b>Address:</b> {order.deliveryAddress || "Not provided"}</p>
@@ -848,6 +934,7 @@ export default function AdminDashboard({
                   {order.assignedPartnerId && <LiveDeliveryMap order={order} />}
                 </article>
               ))}
+              </div>
             </div>
           )
         )}

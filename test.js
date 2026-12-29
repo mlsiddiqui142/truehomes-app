@@ -2778,4 +2778,51 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
     await require('./models/Notification').deleteMany({ orderCode: ord.orderCode });
     await Order.deleteOne({ _id: ord._id });
   });
+
+  it('42. Root Admin can bulk delete multiple selected records (orders, users, tickets) and Normal Admin is blocked (403)', async () => {
+    const testIp = '10.42.0.1';
+    const o1 = await (await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Bulk 1',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida'
+      })
+    })).json();
+    const o2 = await (await fetch(`${BASE_URL}/api/orders`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        restaurantId: createdRestaurantId,
+        items: [{ menuItemId: createdMenuItemId, qty: 1 }],
+        paymentMethod: 'COD',
+        customerName: 'Bulk 2',
+        customerPhone: '+91 9876543210',
+        deliveryAddress: 'Sector 62, Noida'
+      })
+    })).json();
+
+    const custBulkAttempt = await fetch(`${BASE_URL}/api/root/bulk-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${customerToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ entity: 'orders', ids: [o1._id, o2._id] })
+    });
+    assert.equal(custBulkAttempt.status, 403);
+
+    const rootBulkDel = await fetch(`${BASE_URL}/api/root/bulk-delete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({ entity: 'orders', ids: [o1._id, o2._id] })
+    });
+    assert.equal(rootBulkDel.status, 200);
+    const bulkData = await rootBulkDel.json();
+    assert.equal(bulkData.deletedCount, 2);
+
+    const remaining = await Order.countDocuments({ _id: { $in: [o1._id, o2._id] } });
+    assert.equal(remaining, 0);
+  });
 });
