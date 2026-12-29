@@ -1960,6 +1960,72 @@ app.patch('/api/admin/kitchens/:restaurantId/reject', requireAuth, requireAdmin,
   }
 });
 
+// POST /api/admin/users — Admin & Root Admin directly create a Customer, Delivery Partner, or Kitchen Owner
+app.post('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
+  try {
+    const name = typeof req.body?.name === 'string' ? req.body.name.trim() : '';
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const phone = typeof req.body?.phone === 'string' ? req.body.phone.trim() : '';
+    const password = typeof req.body?.password === 'string' ? req.body.password : '';
+    const role = String(req.body?.role || 'customer').toLowerCase();
+
+    if (role === 'admin' || role === 'root_admin') {
+      return res.status(403).json({ error: 'Use Root Admin Console to create administrator accounts' });
+    }
+    if (!['customer', 'delivery_partner', 'kitchen_owner'].includes(role)) {
+      return res.status(400).json({ error: 'Role must be customer, delivery_partner, or kitchen_owner' });
+    }
+    if (name.length < 2 || name.length > 60) {
+      return res.status(400).json({ error: 'Name must be between 2 and 60 characters' });
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ error: 'Valid email address is required' });
+    }
+    if (phone && !/^[0-9+\s()-]{10,18}$/.test(phone)) {
+      return res.status(400).json({ error: 'Valid phone number is required' });
+    }
+    if (password.length < 8 || password.length > 72) {
+      return res.status(400).json({ error: 'Password must be between 8 and 72 characters' });
+    }
+
+    const existingEmail = await User.findOne({ email }).select('_id').lean();
+    if (existingEmail) {
+      return res.status(409).json({ error: 'Email is already registered' });
+    }
+    if (phone) {
+      const existingPhone = await User.findOne({ phone }).select('_id').lean();
+      if (existingPhone) {
+        return res.status(409).json({ error: 'Phone number is already registered' });
+      }
+    }
+
+    const passwordHash = await bcrypt.hash(password, 12);
+    const created = await User.create({
+      name,
+      email,
+      ...(phone ? { phone } : {}),
+      passwordHash,
+      role,
+      isRootAdmin: false,
+      isApproved: true,
+      otpVerified: true,
+      isAvailable: true
+    });
+
+    await recordAudit(req, 'ADMIN_CREATE_USER', 'User', created._id, `Created ${created.role}: ${created.email}`);
+    broadcastPlatformEvent('user_updated', { action: 'created', userId: String(created._id), role: created.role });
+
+    const safeUser = created.toObject();
+    delete safeUser.passwordHash;
+    return res.status(201).json({
+      message: `${role.replace('_', ' ')} "${created.name}" created and approved!`,
+      user: safeUser
+    });
+  } catch (err) {
+    return res.status(400).json({ error: err.message || 'Failed to create user' });
+  }
+});
+
 // GET /api/admin/users — View all registered customers, delivery partners, and kitchen owners with full profile info
 app.get('/api/admin/users', requireAuth, requireAdmin, async (req, res) => {
   try {

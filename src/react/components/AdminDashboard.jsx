@@ -110,6 +110,12 @@ export default function AdminDashboard({
   const [adUrl, setAdUrl] = useState("");
   const [adImage, setAdImage] = useState("");
   const [adBudget, setAdBudget] = useState(5000);
+  const [newUserRole, setNewUserRole] = useState("delivery_partner");
+  const [newUserName, setNewUserName] = useState("");
+  const [newUserEmail, setNewUserEmail] = useState("");
+  const [newUserPhone, setNewUserPhone] = useState("");
+  const [newUserPassword, setNewUserPassword] = useState("");
+  const [newUserMsg, setNewUserMsg] = useState("");
   if (!adminOpen) return null;
 
   const toggleSelectId = (id) => {
@@ -329,6 +335,70 @@ export default function AdminDashboard({
                 ))}
               </div>
             </div>
+
+            <form
+              style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: 12, padding: 12, marginBottom: 14 }}
+              onSubmit={async (e) => {
+                e.preventDefault();
+                setNewUserMsg("");
+                try {
+                  const res = await api("/api/admin/users", {
+                    method: "POST",
+                    body: JSON.stringify({
+                      role: newUserRole,
+                      name: newUserName,
+                      email: newUserEmail,
+                      phone: newUserPhone,
+                      password: newUserPassword,
+                    }),
+                  });
+                  if (res?.user) {
+                    setAdminUsersList((prev) => [res.user, ...prev]);
+                  }
+                  setNewUserMsg(res.message || "User created!");
+                  setNewUserName("");
+                  setNewUserEmail("");
+                  setNewUserPhone("");
+                  setNewUserPassword("");
+                } catch (err) {
+                  setNewUserMsg(err.message || "Failed to add user");
+                }
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8, marginBottom: 8 }}>
+                <strong style={{ fontSize: 13 }}>➕ Add New Customer, Delivery Partner, or Kitchen Owner</strong>
+                {newUserMsg && <span style={{ fontSize: 12, fontWeight: 700, color: /fail|error|already|valid|must/i.test(newUserMsg) ? "#dc2626" : "#15803d" }}>{newUserMsg}</span>}
+              </div>
+              <div className="admin-form-grid">
+                <div>
+                  <label>Account Role *</label>
+                  <select value={newUserRole} onChange={(e) => setNewUserRole(e.target.value)}>
+                    <option value="delivery_partner">🛵 Delivery Partner</option>
+                    <option value="customer">👤 Customer</option>
+                    <option value="kitchen_owner">🍳 Kitchen Owner</option>
+                  </select>
+                </div>
+                <div>
+                  <label>Full Name *</label>
+                  <input required placeholder="e.g. Rohit Kumar" value={newUserName} onChange={(e) => setNewUserName(e.target.value)} />
+                </div>
+                <div>
+                  <label>Email Address *</label>
+                  <input required type="email" placeholder="e.g. rohit@truehomes.app" value={newUserEmail} onChange={(e) => setNewUserEmail(e.target.value)} />
+                </div>
+                <div>
+                  <label>Mobile Number *</label>
+                  <input required placeholder="+91 9876543210" value={newUserPhone} onChange={(e) => setNewUserPhone(e.target.value)} />
+                </div>
+                <div>
+                  <label>Initial Password *</label>
+                  <input required type="password" minLength={8} placeholder="Min 8 characters" value={newUserPassword} onChange={(e) => setNewUserPassword(e.target.value)} />
+                </div>
+              </div>
+              <button type="submit" className="partner-action" style={{ marginTop: 8, padding: "7px 16px", fontSize: 12 }}>
+                + Create &amp; Approve Account
+              </button>
+            </form>
 
             {adminUsersList.length === 0 ? (
               <p className="muted">No users found.</p>

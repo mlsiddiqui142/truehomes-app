@@ -2923,4 +2923,56 @@ describe('TrueHomes Full-Stack & Cyber-Security Automated Suite', () => {
 
     await Restaurant.deleteMany({ _id: { $in: [pizzaRest._id, biryaniRest._id] } });
   });
+
+  it('45. Admin can directly add Customer & Delivery Partner via POST /api/admin/users and cannot escalate to admin', async () => {
+    const testIp = '10.45.0.1';
+    const custEmail = `adm_add_cust_${Date.now()}@example.com`;
+    const riderEmail = `adm_add_rider_${Date.now()}@example.com`;
+
+    const cRes = await fetch(`${BASE_URL}/api/admin/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        role: 'customer',
+        name: 'Admin Added Customer',
+        email: custEmail,
+        phone: `+91 71${String(Date.now()).slice(-8)}`,
+        password: 'UserPass!123'
+      })
+    });
+    assert.equal(cRes.status, 201);
+    const { user: addedCust } = await cRes.json();
+    assert.equal(addedCust.role, 'customer');
+    assert.equal(addedCust.isApproved, true);
+
+    const rRes = await fetch(`${BASE_URL}/api/admin/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        role: 'delivery_partner',
+        name: 'Admin Added Rider',
+        email: riderEmail,
+        phone: `+91 72${String(Date.now()).slice(-8)}`,
+        password: 'UserPass!123'
+      })
+    });
+    assert.equal(rRes.status, 201);
+    const { user: addedRider } = await rRes.json();
+    assert.equal(addedRider.role, 'delivery_partner');
+    assert.equal(addedRider.isApproved, true);
+
+    const escalRes = await fetch(`${BASE_URL}/api/admin/users`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}`, 'X-Forwarded-For': testIp },
+      body: JSON.stringify({
+        role: 'admin',
+        name: 'Blocked Escalation',
+        email: `escal_${Date.now()}@example.com`,
+        password: 'UserPass!123'
+      })
+    });
+    assert.equal(escalRes.status, 403);
+
+    await User.deleteMany({ _id: { $in: [addedCust._id, addedRider._id] } });
+  });
 });
